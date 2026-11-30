@@ -22,6 +22,12 @@ services:
       - FRONTEND_URL=http://localhost:8080
       - CORS_ORIGINS=http://localhost:8080
       - JWT_KEY=${JWT_KEY}
+      - STORAGE_PROVIDER=gridfs
+      - MAX_PDF_SIZE_BYTES=10485760
+      - GEMINI_API_KEY=${GEMINI_API_KEY:-}
+      - GEMINI_MODEL=${GEMINI_MODEL:-gemini-2.5-flash}
+      - GITHUB_TOKEN=${GITHUB_TOKEN:-}
+      - AI_EVAL_CONCURRENCY=${AI_EVAL_CONCURRENCY:-2}
     depends_on:
       mongodb:
         condition: service_healthy

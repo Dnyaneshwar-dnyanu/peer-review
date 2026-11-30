@@ -368,7 +368,7 @@ AI_EVAL_CONCURRENCY=2
 | **Phase 6** | Student Peer Evaluation & Peer-Average Calculation | Phase 1, 2 | Rubric-based peer review + arithmetic student-only average | Completed |
 | **Phase 7** | Final Evaluation Calculation & Publication | Phase 3, 5, 6 | `(AI + Teacher + Peer)/3` formula + snapshots + teacher approval/publish | Completed |
 | **Phase 8** | Enhanced Excel Export (`Final Results`) | Phase 7 | Multi-sheet `.xlsx` with `Final Results` + preserved `Guide Allotment` | Completed |
-| **Phase 9** | Integration Testing, Security Audit & Deployment Docs | All | End-to-end tests, regression suite, RBAC verification, updated docs | Pending |
+| **Phase 9** | Integration Testing, Security Audit & Deployment Docs | All | End-to-end tests, regression suite, RBAC verification, updated docs | Completed |
 
 ---
 
