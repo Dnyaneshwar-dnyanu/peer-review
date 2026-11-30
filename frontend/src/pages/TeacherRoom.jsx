@@ -3,9 +3,9 @@ import api from "../api/axios";
 import { FaProjectDiagram, FaPlus, FaUsers } from "react-icons/fa";
 import { useParams, useNavigate } from "react-router-dom";
 import ProjectCard from "../components/ProjectCard";
-import EvaluateProject from "../components/EvaluateProject";
 import RubricModal from "../components/RubricModal";
 import AIEvaluationPanel from "../components/AIEvaluationPanel";
+import TeacherEvaluationForm from "../components/TeacherEvaluationForm";
 import { IoArrowBackOutline } from "react-icons/io5";
 import { MdGetApp } from "react-icons/md";
 import { FaClipboardList } from "react-icons/fa";
@@ -389,7 +389,7 @@ function ClassroomPage() {
                         : "bg-white/10 text-white/80 border-white/20 hover:bg-white/20"
                     }`}
                   >
-                    Marks &amp; Feedback
+                    Teacher Evaluation
                   </button>
                 </div>
               )}
@@ -422,7 +422,27 @@ function ClassroomPage() {
                     />
                   </div>
                   :
-                  <EvaluateProject project={selectedProject} maxMarks={room.maxMarks} />
+                  <div className="p-3">
+                    <TeacherEvaluationForm
+                      project={selectedProject}
+                      maxMarks={room.maxMarks}
+                      onSaved={async () => {
+                        try {
+                          const resData = await api.get(`/api/admin/getRoomData/${roomId}`);
+                          setRoom(resData.data.room);
+                          const sorted = [...resData.data.projects].sort(
+                            (a, b) => new Date(b.submittedAt) - new Date(a.submittedAt)
+                          );
+                          setProjects(sorted);
+                          setSelectedProject((prev) =>
+                            prev ? sorted.find((p) => p._id === prev._id) || prev : null
+                          );
+                        } catch (err) {
+                          console.error(err);
+                        }
+                      }}
+                    />
+                  </div>
               }
             </div>
           </div>

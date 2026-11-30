@@ -364,7 +364,7 @@ AI_EVAL_CONCURRENCY=2
 | **Phase 2** | Student Project Documentation & GitHub Submission | Phase 1 | Versioned PDF + GitHub URL submission & student project detail view | Completed |
 | **Phase 3** | Gemini Integration & AI Evaluation Processing | Phase 1, 2 | `@google/genai` + GitHub analyzer + Mongo async worker + JSON schema validation | Completed |
 | **Phase 4** | AI Evaluation Report PDF Generation & Download | Phase 3 | `pdfkit` report generator + GridFS caching + authorized PDF download | Completed |
-| **Phase 5** | Teacher Evaluation Integration (Criterion-wise) | Phase 1, 3 | Independent `TeacherEvaluation` model + side-by-side grading UI | Pending |
+| **Phase 5** | Teacher Evaluation Integration (Criterion-wise) | Phase 1, 3 | Independent `TeacherEvaluation` model + side-by-side grading UI | Completed |
 | **Phase 6** | Student Peer Evaluation & Peer-Average Calculation | Phase 1, 2 | Rubric-based peer review + arithmetic student-only average | Pending |
 | **Phase 7** | Final Evaluation Calculation & Publication | Phase 3, 5, 6 | `(AI + Teacher + Peer)/3` formula + snapshots + teacher approval/publish | Pending |
 | **Phase 8** | Enhanced Excel Export (`Final Results`) | Phase 7 | Multi-sheet `.xlsx` with `Final Results` + preserved `Guide Allotment` | Pending |

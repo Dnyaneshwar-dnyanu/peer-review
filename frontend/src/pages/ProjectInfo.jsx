@@ -5,6 +5,7 @@ import { FaFilePdf, FaGithub, FaHistory } from "react-icons/fa";
 import EditProject from "../components/EditProject";
 import ConfirmModal from "../components/ConfirmModel";
 import AIEvaluationPanel from "../components/AIEvaluationPanel";
+import TeacherEvaluationForm from "../components/TeacherEvaluationForm";
 import api from "../api/axios";
 import { toast } from "react-toastify";
 import { useNavigate } from "react-router-dom";
@@ -320,12 +321,25 @@ function ProjectInfo() {
                 <div className="h-px bg-white/20 my-8" />
 
                 {userRole === 'admin' && project?._id && (
-                    <div className="mb-8">
+                    <div className="space-y-8 mb-8">
                         <AIEvaluationPanel
                             project={project}
                             isTeacher={true}
                             roomRubricConfirmed={room?.rubricStatus === 'CONFIRMED'}
                             onEvaluationUpdated={async () => {
+                                try {
+                                    const resInfo = await api.get(`/api/projects/${projectID}/getInfo`);
+                                    if (resInfo.data?.project) setProject(resInfo.data.project);
+                                } catch (err) {
+                                    console.error(err);
+                                }
+                            }}
+                        />
+
+                        <TeacherEvaluationForm
+                            project={project}
+                            maxMarks={room?.maxMarks}
+                            onSaved={async () => {
                                 try {
                                     const resInfo = await api.get(`/api/projects/${projectID}/getInfo`);
                                     if (resInfo.data?.project) setProject(resInfo.data.project);

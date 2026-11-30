@@ -82,6 +82,11 @@ function ProjectCard({ project, isAdmin, roomID, isActive, onSelectProject }) {
                 : `AI: ${project.aiEvaluation.status}`}
             </span>
           )}
+          {isAdmin && project.teacherEvaluationSummary?.status === "COMPLETED" && project.teacherEvaluationSummary.normalizedMarks != null && (
+            <span className="px-2 py-0.5 rounded-full border font-medium bg-amber-500/20 text-amber-200 border-amber-400/30">
+              Teacher: {Number(project.teacherEvaluationSummary.normalizedMarks).toFixed(1)}/100
+            </span>
+          )}
         </div>
       )}
 

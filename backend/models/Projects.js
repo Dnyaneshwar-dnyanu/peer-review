@@ -69,6 +69,22 @@ const projectSchema = mongoose.Schema({
           errorMessage: { type: String, default: null },
           completedAt: { type: Date, default: null }
      },
+     teacherEvaluationSummary: {
+          evaluationId: {
+               type: mongoose.Schema.Types.ObjectId,
+               ref: 'TeacherEvaluation',
+               default: null
+          },
+          status: {
+               type: String,
+               enum: ['PENDING', 'COMPLETED'],
+               default: 'PENDING'
+          },
+          normalizedMarks: { type: Number, default: null },
+          rawMarks: { type: Number, default: null },
+          totalMaxMarks: { type: Number, default: null },
+          evaluatedAt: { type: Date, default: null }
+     },
      reviews: [
           {
                type: mongoose.Schema.Types.ObjectId,

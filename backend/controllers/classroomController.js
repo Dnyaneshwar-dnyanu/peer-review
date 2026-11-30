@@ -5,6 +5,7 @@ const projectModel = require('../models/Projects');
 const rubricModel = require('../models/Rubric');
 const submissionVersionModel = require('../models/SubmissionVersion');
 const aiEvaluationModel = require('../models/AIEvaluation');
+const teacherEvaluationModel = require('../models/TeacherEvaluation');
 const { v4: uuidv4 } = require('uuid');
 const ExcelJS = require("exceljs");
 const mongoose = require('mongoose');
@@ -218,6 +219,7 @@ module.exports.deleteClassroom = async (req, res) => {
                 await Promise.all(aiPdfIds.map((fileId) => deleteFile(fileId).catch(() => {})));
                 await aiEvaluationModel.deleteMany({ projectId: { $in: projectIds } });
             }
+            await teacherEvaluationModel.deleteMany({ projectId: { $in: projectIds } });
             await projectModel.deleteMany({ _id: { $in: projectIds } });
         }
 
@@ -454,7 +456,7 @@ module.exports.getClassroomData = async (req, res) => {
             })
             .populate({
                 path: 'projects',
-                select: 'title description student type members avgMarks submittedAt roomId githubUrl currentSubmissionVersion latestSubmissionId aiEvaluation',
+                select: 'title description student type members avgMarks submittedAt roomId githubUrl currentSubmissionVersion latestSubmissionId aiEvaluation teacherEvaluationSummary',
                 populate: [
                     {
                         path: 'student',
@@ -480,6 +482,7 @@ module.exports.getClassroomData = async (req, res) => {
                 if (isProjectMember(proj, req.user._id)) return proj;
                 const sanitized = { ...proj };
                 delete sanitized.aiEvaluation;
+                delete sanitized.teacherEvaluationSummary;
                 return sanitized;
             });
 
