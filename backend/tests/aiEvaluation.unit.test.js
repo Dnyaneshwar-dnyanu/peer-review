@@ -140,6 +140,9 @@ describe('geminiService', () => {
     expect(classifyGeminiError({ status: 429, message: 'exceeded your current quota' }, 'gemini-2.5-flash').code).toBe('QUOTA_EXHAUSTED');
     expect(classifyGeminiError({ status: 429, message: 'Too many requests' }, 'gemini-2.5-flash').code).toBe('RATE_LIMITED');
     expect(classifyGeminiError({ status: 404, message: 'Model not found' }, 'gemini-2.5-flash').code).toBe('MODEL_UNAVAILABLE');
+    const overloaded = classifyGeminiError({ status: 503, message: 'high demand' }, 'gemini-3.6-flash');
+    expect(overloaded.code).toBe('MODEL_UNAVAILABLE');
+    expect(overloaded.message).toMatch(/high demand/i);
     expect(classifyGeminiError(new Error('fetch failed'), 'gemini-2.5-flash').code).toBe('NETWORK_ERROR');
   });
 

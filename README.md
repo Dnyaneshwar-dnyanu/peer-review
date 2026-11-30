@@ -135,7 +135,7 @@ LOG_LEVEL=info
 STORAGE_PROVIDER=gridfs
 MAX_PDF_SIZE_BYTES=10485760
 GEMINI_API_KEY=your_google_ai_studio_gemini_key
-GEMINI_MODEL=gemini-2.5-flash
+GEMINI_MODEL=gemini-3.5-flash-lite
 GITHUB_TOKEN=
 AI_EVAL_CONCURRENCY=2
 ```
@@ -145,7 +145,7 @@ AI_EVAL_CONCURRENCY=2
 * **Evaluation Lifecycle**:
   1. Teachers upload a **Project Evaluation Criteria PDF** during classroom creation or management, review/adjust extracted criteria, and confirm a versioned rubric.
   2. Students submit a **Project Documentation PDF** + **public GitHub repository URL** (each edit creates an immutable `SubmissionVersion`).
-  3. Teachers manually trigger **Start AI Evaluation** (no auto-trigger on student edits). A MongoDB-backed asynchronous worker analyzes the PDF and repository against the confirmed rubric using `@google/genai` (`gemini-2.5-flash` by default), validates JSON marks strictly server-side, and generates a downloadable PDF report stored in **MongoDB GridFS**.
+  3. Teachers manually trigger **Start AI Evaluation** (no auto-trigger on student edits). A MongoDB-backed asynchronous worker analyzes the PDF and repository against the confirmed rubric using `@google/genai` (`gemini-3.5-flash-lite` by default), validates JSON marks strictly server-side, and generates a downloadable PDF report stored in **MongoDB GridFS**.
   4. Teachers enter independent criterion-wise marks (`TeacherEvaluation`), students submit rubric-aligned peer reviews (student-only arithmetic average), and the system computes equal-weight `Final Marks = (AI + Teacher + Peer Avg) / 3` awaiting teacher approval & publication.
   5. Classroom Excel export (`GET /api/admin/export/:roomID`) generates both `Final Results` and `Guide Allotment` sheets.
 * **Storage & Async Jobs (Render / Vercel / Docker Compatible)**:

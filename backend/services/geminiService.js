@@ -1,6 +1,6 @@
 const { GoogleGenAI, Type } = require('@google/genai');
 
-const DEFAULT_FREE_TIER_MODEL = 'gemini-2.5-flash';
+const DEFAULT_FREE_TIER_MODEL = 'gemini-3.5-flash-lite';
 
 class GeminiServiceError extends Error {
     constructor(message, code = 'AI_SERVICE_ERROR', statusCode = 502) {
@@ -51,13 +51,20 @@ const classifyGeminiError = (err, modelName) => {
         );
     }
 
+    if (status === 503 || /high demand|overloaded|service unavailable/i.test(lower)) {
+        return new GeminiServiceError(
+            `Configured Gemini model "${modelName}" is experiencing temporary high demand (503). Please retry shortly without switching silently.`,
+            'MODEL_UNAVAILABLE',
+            503
+        );
+    }
+
     if (
         status === 404 ||
-        status === 503 ||
-        /model.*not found|not supported|overloaded|unavailable|service unavailable/i.test(lower)
+        /model.*not found|no longer available|not supported|unavailable/i.test(lower)
     ) {
         return new GeminiServiceError(
-            `Configured Gemini model "${modelName}" is currently unavailable or unsupported. Verify GEMINI_MODEL without switching silently.`,
+            `Configured Gemini model "${modelName}" is unavailable or deprecated for this API key. Update GEMINI_MODEL (for example, gemini-3.5-flash-lite) without switching silently.`,
             'MODEL_UNAVAILABLE',
             503
         );
