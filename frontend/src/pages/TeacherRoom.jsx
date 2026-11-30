@@ -5,6 +5,7 @@ import { useParams, useNavigate } from "react-router-dom";
 import ProjectCard from "../components/ProjectCard";
 import EvaluateProject from "../components/EvaluateProject";
 import RubricModal from "../components/RubricModal";
+import AIEvaluationPanel from "../components/AIEvaluationPanel";
 import { IoArrowBackOutline } from "react-icons/io5";
 import { MdGetApp } from "react-icons/md";
 import { FaClipboardList } from "react-icons/fa";
@@ -25,6 +26,7 @@ function ClassroomPage() {
   const [showProjects, setShowProjects] = useState(false);
   const [roomCode, setRoomCode] = useState("");
   const [showRubricModal, setShowRubricModal] = useState(false);
+  const [rightTab, setRightTab] = useState("ai");
 
   useEffect(() => {
 
@@ -363,11 +365,62 @@ function ClassroomPage() {
           </div>
           <div className="md:px-[1px] py-[1px] bg-white/30"></div>
           <div id="review" className="md:w-[60%]">
-            <h2 className="text-2xl text-white text-center font-bold mb-4">Evaluate the project</h2>
+            <div className="flex items-center justify-between mb-4 flex-wrap gap-2">
+              <h2 className="text-2xl text-white font-bold">Evaluate the project</h2>
+              {selectedProject && (
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setRightTab("ai")}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-semibold border transition ${
+                      rightTab === "ai"
+                        ? "bg-white text-indigo-900 border-white"
+                        : "bg-white/10 text-white/80 border-white/20 hover:bg-white/20"
+                    }`}
+                  >
+                    AI Evaluation
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setRightTab("review")}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-semibold border transition ${
+                      rightTab === "review"
+                        ? "bg-white text-indigo-900 border-white"
+                        : "bg-white/10 text-white/80 border-white/20 hover:bg-white/20"
+                    }`}
+                  >
+                    Marks &amp; Feedback
+                  </button>
+                </div>
+              )}
+            </div>
             <div className="bg-[#3c3c3c] rounded-md max-h-[94%] overflow-auto">
               {
                 !selectedProject ?
                   <p className="text-white/70 p-4">Select the project to evaluate</p>
+                  : rightTab === "ai" ?
+                  <div className="p-3">
+                    <AIEvaluationPanel
+                      project={selectedProject}
+                      isTeacher={true}
+                      roomRubricConfirmed={room?.rubricStatus === "CONFIRMED"}
+                      onEvaluationUpdated={async () => {
+                        try {
+                          const resData = await api.get(`/api/admin/getRoomData/${roomId}`);
+                          setRoom(resData.data.room);
+                          const sorted = [...resData.data.projects].sort(
+                            (a, b) => new Date(b.submittedAt) - new Date(a.submittedAt)
+                          );
+                          setProjects(sorted);
+                          setSelectedProject((prev) =>
+                            prev ? sorted.find((p) => p._id === prev._id) || prev : null
+                          );
+                        } catch (err) {
+                          console.error(err);
+                        }
+                      }}
+                    />
+                  </div>
                   :
                   <EvaluateProject project={selectedProject} maxMarks={room.maxMarks} />
               }

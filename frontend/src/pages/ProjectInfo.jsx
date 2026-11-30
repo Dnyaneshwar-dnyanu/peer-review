@@ -4,6 +4,7 @@ import { IoArrowBackOutline } from "react-icons/io5";
 import { FaFilePdf, FaGithub, FaHistory } from "react-icons/fa";
 import EditProject from "../components/EditProject";
 import ConfirmModal from "../components/ConfirmModel";
+import AIEvaluationPanel from "../components/AIEvaluationPanel";
 import api from "../api/axios";
 import { toast } from "react-toastify";
 import { useNavigate } from "react-router-dom";
@@ -317,6 +318,24 @@ function ProjectInfo() {
                 </div>
 
                 <div className="h-px bg-white/20 my-8" />
+
+                {userRole === 'admin' && project?._id && (
+                    <div className="mb-8">
+                        <AIEvaluationPanel
+                            project={project}
+                            isTeacher={true}
+                            roomRubricConfirmed={room?.rubricStatus === 'CONFIRMED'}
+                            onEvaluationUpdated={async () => {
+                                try {
+                                    const resInfo = await api.get(`/api/projects/${projectID}/getInfo`);
+                                    if (resInfo.data?.project) setProject(resInfo.data.project);
+                                } catch (err) {
+                                    console.error(err);
+                                }
+                            }}
+                        />
+                    </div>
+                )}
 
                 <div>
                     <h3 className="text-2xl font-semibold text-white mb-6">

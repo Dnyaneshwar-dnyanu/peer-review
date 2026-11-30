@@ -15,6 +15,7 @@ const {
     updateProject,
     deleteProject
 } = require('../controllers/projectController');
+const { getProjectAIEvaluations } = require('../controllers/aiEvaluationController');
 
 const uploadDocumentationPdf = createPdfUploadMiddleware('documentationPdf');
 
@@ -23,6 +24,7 @@ router.post('/add/:roomID', validateUser, uploadDocumentationPdf, addProject);
 router.put('/:projectID/submission', validateUser, uploadDocumentationPdf, updateProjectSubmission);
 router.get('/:projectID/submissions', validateUser, getProjectSubmissions);
 router.get('/:projectID/submissions/:version/pdf', validateUser, downloadSubmissionPdf);
+router.get('/:projectID/ai-evaluations', validateUser, getProjectAIEvaluations);
 router.get('/getProjects/:roomID', validateUser, getProjects);
 router.post('/addReview/:projectID', validateUser, addReviewToProject);
 router.get('/getComments/:projectID', validateUser, getReviews);

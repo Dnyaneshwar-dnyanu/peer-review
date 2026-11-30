@@ -4,6 +4,7 @@ const userModel = require('../models/User');
 const roomModel = require('../models/Room');
 const reviewModel = require('../models/Reviews');
 const submissionVersionModel = require('../models/SubmissionVersion');
+const aiEvaluationModel = require('../models/AIEvaluation');
 const logger = require('../utils/logger');
 
 const { isUserIdMatch, isProjectMember, canAccessRoom } = require('../utils/accessHelpers');
@@ -744,6 +745,13 @@ module.exports.deleteProject = async (req, res) => {
             )];
             await Promise.all(uniqueFileIds.map((fileId) => deleteFile(fileId).catch(() => {})));
             await submissionVersionModel.deleteMany({ projectId: project._id });
+        }
+
+        const aiEvaluations = await aiEvaluationModel.find({ projectId: project._id }).lean();
+        if (aiEvaluations.length > 0) {
+            const aiPdfIds = aiEvaluations.map((ev) => ev?.reportPdf?.fileId).filter(Boolean);
+            await Promise.all(aiPdfIds.map((fileId) => deleteFile(fileId).catch(() => {})));
+            await aiEvaluationModel.deleteMany({ projectId: project._id });
         }
 
         await projectModel.deleteOne({ _id: project._id });

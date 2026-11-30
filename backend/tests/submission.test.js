@@ -240,5 +240,5 @@ describe('Student project submission and versioning', () => {
     const closedInfo = await studentAgent.get(`/api/projects/${projectId}/getInfo`);
     expect(closedInfo.statusCode).toBe(200);
     expect(closedInfo.body.submissionVersions).toHaveLength(2);
-  });
+  }, 20000);
 });

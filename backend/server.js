@@ -13,13 +13,14 @@ const classroomRouter = require('./routes/classroomRouter');
 const userRouter = require('./routes/userRouter');
 const projectRouter = require('./routes/projectRouter');
 const connectDB = require('./config/db');
+const { recoverInterruptedEvaluations } = require('./services/aiEvaluationQueueService');
 const logger = require('./utils/logger');
 const client = require("prom-client");
 const dns = require('dns');
 dns.setDefaultResultOrder('ipv4first');
 
 if (process.env.NODE_ENV !== 'test') {
-    connectDB();
+    connectDB().then(() => recoverInterruptedEvaluations());
 }
 
 const PORT = process.env.PORT || 3000;

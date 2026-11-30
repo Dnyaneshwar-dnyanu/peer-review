@@ -6,6 +6,7 @@ import { toast } from "react-toastify";
 import api from "../api/axios";
 import Loader from "../components/Loader";
 import UpdateSubmissionModal from "../components/UpdateSubmissionModal";
+import AIEvaluationPanel from "../components/AIEvaluationPanel";
 
 function StudentProjectDetails() {
   const { projectID } = useParams();
@@ -187,6 +188,15 @@ function StudentProjectDetails() {
               </div>
             </div>
           )}
+        </div>
+
+        {/* AI Evaluation Report (read-only for owning student) */}
+        <div className="mb-8">
+          <AIEvaluationPanel
+            project={project}
+            isTeacher={false}
+            roomRubricConfirmed={room?.rubricStatus === "CONFIRMED"}
+          />
         </div>
 
         {/* Review Summary */}

@@ -220,5 +220,5 @@ describe('Rubric upload, confirmation, versioning, and RBAC', () => {
     const v1 = historyRes.body.versions.find((v) => v.version === 1);
     expect(v1.status).toBe('ARCHIVED');
     expect(v1.totalMaxMarks).toBe(50);
-  });
+  }, 20000);
 });

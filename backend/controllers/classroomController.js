@@ -4,6 +4,7 @@ const reviewModel = require('../models/Reviews');
 const projectModel = require('../models/Projects');
 const rubricModel = require('../models/Rubric');
 const submissionVersionModel = require('../models/SubmissionVersion');
+const aiEvaluationModel = require('../models/AIEvaluation');
 const { v4: uuidv4 } = require('uuid');
 const ExcelJS = require("exceljs");
 const mongoose = require('mongoose');
@@ -210,6 +211,12 @@ module.exports.deleteClassroom = async (req, res) => {
                 )];
                 await Promise.all(uniqueFileIds.map((fileId) => deleteFile(fileId).catch(() => {})));
                 await submissionVersionModel.deleteMany({ projectId: { $in: projectIds } });
+            }
+            const aiEvaluations = await aiEvaluationModel.find({ projectId: { $in: projectIds } }).lean();
+            if (aiEvaluations.length > 0) {
+                const aiPdfIds = aiEvaluations.map((ev) => ev?.reportPdf?.fileId).filter(Boolean);
+                await Promise.all(aiPdfIds.map((fileId) => deleteFile(fileId).catch(() => {})));
+                await aiEvaluationModel.deleteMany({ projectId: { $in: projectIds } });
             }
             await projectModel.deleteMany({ _id: { $in: projectIds } });
         }
@@ -447,7 +454,7 @@ module.exports.getClassroomData = async (req, res) => {
             })
             .populate({
                 path: 'projects',
-                select: 'title description student type members avgMarks submittedAt roomId githubUrl currentSubmissionVersion latestSubmissionId',
+                select: 'title description student type members avgMarks submittedAt roomId githubUrl currentSubmissionVersion latestSubmissionId aiEvaluation',
                 populate: [
                     {
                         path: 'student',
@@ -466,7 +473,17 @@ module.exports.getClassroomData = async (req, res) => {
             return res.status(403).json({ success: false, message: "Access denied" });
         }
 
-        res.status(200).json({ success: true, room: room, projects: room.projects });
+        // Prevent leaking private AI evaluation marks/reports of other students in StudentRoom
+        const visibleProjects = req.user.role === 'admin'
+            ? room.projects
+            : (room.projects || []).map((proj) => {
+                if (isProjectMember(proj, req.user._id)) return proj;
+                const sanitized = { ...proj };
+                delete sanitized.aiEvaluation;
+                return sanitized;
+            });
+
+        res.status(200).json({ success: true, room: { ...room, projects: visibleProjects }, projects: visibleProjects });
     } catch (err) {
         logger.error("classroom.get.error", { error: err.message, stack: err.stack, requestId: req.id, userId: req.user?._id ? String(req.user._id) : null });
         res.status(500).json({ success: false, message: "Internal Server Error" });

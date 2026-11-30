@@ -49,7 +49,7 @@ function ProjectCard({ project, isAdmin, roomID, isActive, onSelectProject }) {
         👤 {project.student.name} • {project.student.usn}
       </p>
 
-      {(project.currentSubmissionVersion > 0 || project.githubUrl) && (
+      {(project.currentSubmissionVersion > 0 || project.githubUrl || (project.aiEvaluation?.status && project.aiEvaluation.status !== "NOT_STARTED")) && (
         <div className="flex flex-wrap items-center gap-2 mt-2 text-[11px]">
           {project.currentSubmissionVersion > 0 && (
             <span className="px-2 py-0.5 rounded-full bg-cyan-500/20 text-cyan-200 border border-cyan-400/30 font-medium">
@@ -66,6 +66,21 @@ function ProjectCard({ project, isAdmin, roomID, isActive, onSelectProject }) {
             >
               GitHub ↗
             </a>
+          )}
+          {project.aiEvaluation?.status && project.aiEvaluation.status !== "NOT_STARTED" && (
+            <span
+              className={`px-2 py-0.5 rounded-full border font-medium ${
+                project.aiEvaluation.status === "COMPLETED"
+                  ? "bg-emerald-500/20 text-emerald-200 border-emerald-400/30"
+                  : project.aiEvaluation.status === "FAILED"
+                  ? "bg-red-500/20 text-red-200 border-red-400/30"
+                  : "bg-indigo-500/20 text-indigo-200 border-indigo-400/30"
+              }`}
+            >
+              {project.aiEvaluation.status === "COMPLETED" && project.aiEvaluation.normalizedMarks != null
+                ? `AI: ${Number(project.aiEvaluation.normalizedMarks).toFixed(1)}/100`
+                : `AI: ${project.aiEvaluation.status}`}
+            </span>
           )}
         </div>
       )}

@@ -49,6 +49,26 @@ const projectSchema = mongoose.Schema({
           ref: 'SubmissionVersion',
           default: null
      },
+     aiEvaluation: {
+          latestEvaluationId: {
+               type: mongoose.Schema.Types.ObjectId,
+               ref: 'AIEvaluation',
+               default: null
+          },
+          status: {
+               type: String,
+               enum: ['NOT_STARTED', 'PENDING', 'PROCESSING', 'COMPLETED', 'FAILED'],
+               default: 'NOT_STARTED'
+          },
+          normalizedMarks: { type: Number, default: null },
+          rawMarks: { type: Number, default: null },
+          totalMaxMarks: { type: Number, default: null },
+          evaluatedSubmissionVersion: { type: Number, default: null },
+          rubricVersion: { type: Number, default: null },
+          errorCode: { type: String, default: null },
+          errorMessage: { type: String, default: null },
+          completedAt: { type: Date, default: null }
+     },
      reviews: [
           {
                type: mongoose.Schema.Types.ObjectId,

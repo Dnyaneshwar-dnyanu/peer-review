@@ -1,0 +1,129 @@
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import AIEvaluationPanel from '../components/AIEvaluationPanel';
+import api from '../api/axios';
+
+vi.mock('../api/axios', () => ({
+  default: {
+    get: vi.fn(),
+    post: vi.fn()
+  }
+}));
+
+vi.mock('react-toastify', () => ({
+  toast: {
+    error: vi.fn(),
+    info: vi.fn(),
+    success: vi.fn()
+  }
+}));
+
+describe('AIEvaluationPanel', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  const sampleProject = {
+    _id: 'proj1',
+    currentSubmissionVersion: 1,
+    githubUrl: 'https://github.com/octocat/Hello-World',
+    aiEvaluation: { status: 'NOT_STARTED' }
+  };
+
+  it('allows teacher to trigger AI evaluation and renders completed report', async () => {
+    api.get.mockResolvedValueOnce({
+      data: { success: true, evaluations: [] }
+    });
+    api.post.mockResolvedValueOnce({
+      data: { success: true, message: 'AI evaluation queued for submission v1.' }
+    });
+    api.get.mockResolvedValueOnce({
+      data: {
+        success: true,
+        evaluations: [
+          {
+            _id: 'eval1',
+            status: 'COMPLETED',
+            modelName: 'gemini-2.5-flash',
+            submissionVersion: 1,
+            rubricVersion: 1,
+            attempts: 1,
+            totalAwardedMarks: 41,
+            totalMaxMarks: 50,
+            normalizedMarks: 82,
+            report: {
+              problemStatementAnalysis: 'Clear problem statement.',
+              proposedSolutionAnalysis: 'Well structured solution.',
+              technicalImplementationAnalysis: 'Good Express and React code.',
+              architectureAndDesignAnalysis: 'Modular services.',
+              technologiesUsed: ['React', 'Node.js'],
+              criteriaEvaluations: [
+                {
+                  criterionName: 'Problem Identification',
+                  maxMarks: 20,
+                  awardedMarks: 17,
+                  reason: 'Strong problem framing.',
+                  evidence: 'PDF section 1',
+                  confidence: 'HIGH'
+                }
+              ],
+              strengths: ['Clean API'],
+              weaknesses: ['Missing edge tests'],
+              suggestions: ['Add more tests'],
+              overallAssessment: 'Solid academic submission.'
+            }
+          }
+        ]
+      }
+    });
+
+    render(
+      <AIEvaluationPanel
+        project={sampleProject}
+        isTeacher={true}
+        roomRubricConfirmed={true}
+      />
+    );
+
+    const triggerBtn = await screen.findByRole('button', { name: /start ai evaluation/i });
+    fireEvent.click(triggerBtn);
+
+    await waitFor(() => {
+      expect(api.post).toHaveBeenCalledWith('/api/admin/projects/proj1/ai-evaluate');
+    });
+
+    expect(await screen.findByText('41 / 50')).toBeInTheDocument();
+    expect(screen.getByText('82.00 / 100')).toBeInTheDocument();
+    expect(screen.getByText('Problem Identification')).toBeInTheDocument();
+    expect(screen.getByText(/AI-generated evaluation\. Marks and feedback are suggestions/i)).toBeInTheDocument();
+  });
+
+  it('hides trigger button for student view and shows failed error details', async () => {
+    api.get.mockResolvedValueOnce({
+      data: {
+        success: true,
+        evaluations: [
+          {
+            _id: 'eval2',
+            status: 'FAILED',
+            modelName: 'gemini-2.5-flash',
+            submissionVersion: 1,
+            errorCode: 'QUOTA_EXHAUSTED',
+            errorMessage: 'Free-tier quota exhausted.'
+          }
+        ]
+      }
+    });
+
+    render(
+      <AIEvaluationPanel
+        project={{ ...sampleProject, aiEvaluation: { status: 'FAILED' } }}
+        isTeacher={false}
+        roomRubricConfirmed={true}
+      />
+    );
+
+    expect(await screen.findByText(/Evaluation Failed \(QUOTA_EXHAUSTED\)/i)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /retry ai evaluation/i })).not.toBeInTheDocument();
+  });
+});

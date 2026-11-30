@@ -9,6 +9,7 @@ const {
     getRoomRubricForTeacher,
     downloadRubricPdf
 } = require('../controllers/rubricController');
+const { triggerAIEvaluation } = require('../controllers/aiEvaluationController');
 
 const router = express.Router();
 const uploadRubricPdf = createPdfUploadMiddleware('criteriaPdf');
@@ -22,6 +23,7 @@ router.get('/rooms/:roomId/rubric', validateUser, isAdmin, getRoomRubricForTeach
 router.get('/rooms/:roomId/rubric/:rubricId/pdf', validateUser, isAdmin, downloadRubricPdf);
 router.get('/getRoomData/:roomId', validateUser, getClassroomData);
 router.get('/export/:roomID', validateUser, isAdmin, exportEvalutionToExcel);
+router.post('/projects/:projectID/ai-evaluate', validateUser, isAdmin, triggerAIEvaluation);
 router.post('/openRoom/:roomID', validateUser, isAdmin, openClassroom);
 router.post('/closeRoom/:roomID', validateUser, isAdmin, closeClassroom);
 router.delete('/:roomID/delete', validateUser, isAdmin, deleteClassroom);
