@@ -9,6 +9,8 @@ const logger = require('../utils/logger');
 const { isUserIdMatch, isProjectMember } = require('../utils/accessHelpers');
 const { getConfiguredGeminiModel } = require('../services/geminiService');
 const { enqueueAIEvaluation } = require('../services/aiEvaluationQueueService');
+const { ensureAndStoreAIEvaluationPdf } = require('../services/pdfReportService');
+const { openDownloadStream } = require('../services/storageService');
 
 const resolveRoomForProject = (project) => {
     if (project?.roomId) {
@@ -193,5 +195,81 @@ module.exports.getProjectAIEvaluations = async (req, res) => {
             userId: req.user?._id ? String(req.user._id) : null
         });
         return res.status(500).json({ success: false, message: 'Failed to fetch AI evaluations' });
+    }
+};
+
+/**
+ * Download the generated PDF report for a completed AI evaluation.
+ * Only the classroom teacher and the project owner/team members are authorized.
+ */
+module.exports.downloadAIEvaluationPdf = async (req, res) => {
+    try {
+        const { projectID, evalId } = req.params;
+        if (!mongoose.Types.ObjectId.isValid(projectID) || !mongoose.Types.ObjectId.isValid(evalId)) {
+            return res.status(400).json({ success: false, message: 'Invalid project or evaluation ID' });
+        }
+
+        const project = await projectModel.findById(projectID).populate('student', 'name usn').lean();
+        if (!project) {
+            return res.status(404).json({ success: false, message: 'Project not found' });
+        }
+
+        const room = await resolveRoomForProject(project);
+        const isTeacherOwner = room && req.user.role === 'admin' && isUserIdMatch(room.createdBy, req.user._id);
+        const isMember = isProjectMember(project, req.user._id);
+
+        if (!isTeacherOwner && !isMember) {
+            return res.status(403).json({
+                success: false,
+                message: 'Access denied: AI evaluation reports are private to the teacher and project owner.'
+            });
+        }
+
+        const evaluation = await aiEvaluationModel.findOne({
+            _id: evalId,
+            projectId: project._id
+        }).lean();
+
+        if (!evaluation) {
+            return res.status(404).json({ success: false, message: 'AI evaluation report not found' });
+        }
+
+        if (evaluation.status !== 'COMPLETED') {
+            return res.status(400).json({
+                success: false,
+                message: `AI evaluation report PDF is not available while status is ${evaluation.status}.`
+            });
+        }
+
+        const reportPdf = await ensureAndStoreAIEvaluationPdf({
+            evaluation,
+            project,
+            room
+        });
+
+        const disposition = req.query.inline === '1' ? 'inline' : 'attachment';
+        res.setHeader('Content-Type', 'application/pdf');
+        res.setHeader('X-Content-Type-Options', 'nosniff');
+        res.setHeader(
+            'Content-Disposition',
+            `${disposition}; filename="${reportPdf.filename || 'ai-evaluation-report.pdf'}"`
+        );
+
+        const stream = openDownloadStream(reportPdf.fileId);
+        stream.on('error', (streamErr) => {
+            logger.error('ai.report-pdf.stream-error', { error: streamErr.message, requestId: req.id });
+            if (!res.headersSent) {
+                res.status(500).json({ success: false, message: 'Failed to stream AI evaluation report PDF' });
+            }
+        });
+        return stream.pipe(res);
+    } catch (err) {
+        logger.error('ai.report-pdf.download.error', {
+            error: err.message,
+            stack: err.stack,
+            requestId: req.id,
+            userId: req.user?._id ? String(req.user._id) : null
+        });
+        return res.status(500).json({ success: false, message: 'Failed to generate or download AI evaluation PDF' });
     }
 };

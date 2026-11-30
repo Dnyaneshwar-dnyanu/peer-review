@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from "react";
-import { FaRobot, FaRedo, FaExclamationTriangle, FaCheckCircle, FaSpinner, FaHistory } from "react-icons/fa";
+import { FaRobot, FaRedo, FaExclamationTriangle, FaCheckCircle, FaSpinner, FaHistory, FaFilePdf } from "react-icons/fa";
 import { toast } from "react-toastify";
 import api from "../api/axios";
 
@@ -28,6 +28,7 @@ function AIEvaluationPanel({
   const [selectedEval, setSelectedEval] = useState(null);
   const [loading, setLoading] = useState(false);
   const [triggering, setTriggering] = useState(false);
+  const [downloadingPdf, setDownloadingPdf] = useState(false);
 
   const projectId = project?._id;
   const projectAiStatus = project?.aiEvaluation?.status;
@@ -97,6 +98,39 @@ function AIEvaluationPanel({
     }
   };
 
+  const handleDownloadPdf = async (evaluation) => {
+    if (!projectId || !evaluation?._id) return;
+    try {
+      setDownloadingPdf(true);
+      const res = await api.get(
+        `/api/projects/${projectId}/ai-evaluations/${evaluation._id}/pdf`,
+        { responseType: "blob", timeout: 60000 }
+      );
+      const blob = new Blob([res.data], { type: "application/pdf" });
+      const url = window.URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+
+      const contentDisposition = res.headers?.["content-disposition"];
+      let fileName = `ai-evaluation-v${evaluation.submissionVersion || 1}.pdf`;
+      if (contentDisposition) {
+        const match = contentDisposition.match(/filename="?([^"]+)"?/);
+        if (match) fileName = match[1];
+      }
+
+      link.setAttribute("download", fileName);
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      setTimeout(() => window.URL.revokeObjectURL(url), 60000);
+      toast.success("AI evaluation report downloaded!");
+    } catch (err) {
+      toast.error(err.response?.data?.message || "Failed to download AI report PDF");
+    } finally {
+      setDownloadingPdf(false);
+    }
+  };
+
   if (!projectId) return null;
 
   const latestEval = evaluations[0] || null;
@@ -142,6 +176,18 @@ function AIEvaluationPanel({
             {effectiveStatus === "FAILED" && <FaExclamationTriangle />}
             {effectiveStatus}
           </span>
+
+          {displayEval?.status === "COMPLETED" && (
+            <button
+              type="button"
+              disabled={downloadingPdf}
+              onClick={() => handleDownloadPdf(displayEval)}
+              className="inline-flex items-center gap-2 px-3 py-2 rounded-lg bg-indigo-500/20 text-indigo-200 border border-indigo-400/30 hover:bg-indigo-500/30 transition text-xs font-semibold disabled:opacity-50"
+            >
+              <FaFilePdf />
+              {downloadingPdf ? "Preparing PDF..." : "Download Report (PDF)"}
+            </button>
+          )}
 
           {isTeacher && (
             <button

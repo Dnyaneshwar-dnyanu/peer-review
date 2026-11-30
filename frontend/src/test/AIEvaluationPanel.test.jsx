@@ -96,6 +96,26 @@ describe('AIEvaluationPanel', () => {
     expect(screen.getByText('82.00 / 100')).toBeInTheDocument();
     expect(screen.getByText('Problem Identification')).toBeInTheDocument();
     expect(screen.getByText(/AI-generated evaluation\. Marks and feedback are suggestions/i)).toBeInTheDocument();
+
+    const createObjectUrlSpy = vi.fn(() => 'blob:mock-url');
+    const revokeObjectUrlSpy = vi.fn();
+    window.URL.createObjectURL = createObjectUrlSpy;
+    window.URL.revokeObjectURL = revokeObjectUrlSpy;
+
+    api.get.mockResolvedValueOnce({
+      data: new Blob(['%PDF-1.4 mock'], { type: 'application/pdf' }),
+      headers: { 'content-disposition': 'attachment; filename="report.pdf"' }
+    });
+
+    const downloadBtn = screen.getByRole('button', { name: /download report \(pdf\)/i });
+    fireEvent.click(downloadBtn);
+
+    await waitFor(() => {
+      expect(api.get).toHaveBeenCalledWith(
+        '/api/projects/proj1/ai-evaluations/eval1/pdf',
+        expect.objectContaining({ responseType: 'blob' })
+      );
+    });
   });
 
   it('hides trigger button for student view and shows failed error details', async () => {

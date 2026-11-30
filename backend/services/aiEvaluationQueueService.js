@@ -9,6 +9,7 @@ const { downloadBuffer } = require('./storageService');
 const { validateAndExtractPdf } = require('./pdfValidationService');
 const { fetchPublicRepositoryContext } = require('./githubService');
 const { evaluateProjectWithAI } = require('./aiEvaluationService');
+const { ensureAndStoreAIEvaluationPdf } = require('./pdfReportService');
 
 const pendingQueue = [];
 const queuedIds = new Set();
@@ -82,7 +83,7 @@ const executeEvaluationJob = async (evaluationId) => {
         );
 
         const [project, room, rubric, submission] = await Promise.all([
-            projectModel.findById(evaluation.projectId).lean(),
+            projectModel.findById(evaluation.projectId).populate('student', 'name usn').lean(),
             roomModel.findById(evaluation.roomId).lean(),
             rubricModel.findById(evaluation.rubricId).lean(),
             submissionVersionModel.findById(evaluation.submissionVersionId).lean()
@@ -177,6 +178,19 @@ const executeEvaluationJob = async (evaluationId) => {
                 }
             }
         );
+
+        // Pre-generate and cache downloadable PDF report (non-fatal if deferred to download)
+        try {
+            const completedDoc = await aiEvaluationModel.findById(evaluation._id).lean();
+            if (completedDoc) {
+                await ensureAndStoreAIEvaluationPdf({ evaluation: completedDoc, project, room });
+            }
+        } catch (pdfErr) {
+            logger.warn('ai.report-pdf.pregen-failed', {
+                evaluationId: String(evaluation._id),
+                error: pdfErr.message
+            });
+        }
 
         logger.info('ai.evaluation.completed', {
             evaluationId: String(evaluation._id),
