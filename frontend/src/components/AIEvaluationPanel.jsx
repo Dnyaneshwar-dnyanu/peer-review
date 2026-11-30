@@ -34,7 +34,7 @@ function AIEvaluationPanel({
   const projectAiStatus = project?.aiEvaluation?.status;
   const currentSubVersion = project?.currentSubmissionVersion || 0;
 
-  const fetchEvaluations = useCallback(async () => {
+  const fetchEvaluations = useCallback(async (selectLatest = false) => {
     if (!projectId) return;
     try {
       const res = await api.get(`/api/projects/${projectId}/ai-evaluations`);
@@ -43,6 +43,7 @@ function AIEvaluationPanel({
         setEvaluations(list);
         setSelectedEval((prev) => {
           if (!list.length) return null;
+          if (selectLatest) return list[0];
           if (prev && list.some((e) => e._id === prev._id)) {
             return list.find((e) => e._id === prev._id) || list[0];
           }
@@ -77,7 +78,7 @@ function AIEvaluationPanel({
     const timer = setTimeout(() => {
       fetchEvaluations();
       onEvaluationUpdated?.();
-    }, 4000);
+    }, 1500);
     return () => clearTimeout(timer);
   }, [activeJobRunning, fetchEvaluations, onEvaluationUpdated]);
 
@@ -87,8 +88,11 @@ function AIEvaluationPanel({
       setTriggering(true);
       const res = await api.post(`/api/admin/projects/${projectId}/ai-evaluate`);
       if (res.data.success) {
+        if (res.data.evaluation) {
+          setSelectedEval(res.data.evaluation);
+        }
         toast.info(res.data.message || "AI evaluation started!");
-        await fetchEvaluations();
+        await fetchEvaluations(true);
         onEvaluationUpdated?.();
       }
     } catch (err) {

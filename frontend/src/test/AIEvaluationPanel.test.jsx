@@ -146,4 +146,67 @@ describe('AIEvaluationPanel', () => {
     expect(await screen.findByText(/Evaluation Failed \(QUOTA_EXHAUSTED\)/i)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /retry ai evaluation/i })).not.toBeInTheDocument();
   });
+
+  it('switches away from a previous FAILED evaluation when teacher clicks Retry AI Evaluation', async () => {
+    const failedEval = {
+      _id: 'eval-old-failed',
+      status: 'FAILED',
+      modelName: 'gemini-3.5-flash-lite',
+      submissionVersion: 1,
+      errorCode: 'GITHUB_RATE_LIMITED',
+      errorMessage: 'Old failure'
+    };
+    const newCompletedEval = {
+      _id: 'eval-new-ok',
+      status: 'COMPLETED',
+      modelName: 'gemini-3.5-flash-lite',
+      submissionVersion: 1,
+      rubricVersion: 1,
+      attempts: 2,
+      totalAwardedMarks: 45,
+      totalMaxMarks: 50,
+      normalizedMarks: 90,
+      report: {
+        problemStatementAnalysis: 'Strong problem.',
+        proposedSolutionAnalysis: 'Clear solution.',
+        technicalImplementationAnalysis: 'Tested implementation.',
+        architectureAndDesignAnalysis: 'Modular design.',
+        technologiesUsed: ['Node.js'],
+        criteriaEvaluations: [],
+        strengths: ['Clean'],
+        weaknesses: [],
+        suggestions: [],
+        overallAssessment: 'Retry succeeded.'
+      }
+    };
+
+    api.get.mockResolvedValueOnce({
+      data: { success: true, evaluations: [failedEval] }
+    });
+    api.post.mockResolvedValueOnce({
+      data: {
+        success: true,
+        message: 'Queued',
+        evaluation: { _id: 'eval-new-ok', status: 'PENDING', submissionVersion: 1 }
+      }
+    });
+    api.get.mockResolvedValueOnce({
+      data: { success: true, evaluations: [newCompletedEval, failedEval] }
+    });
+
+    render(
+      <AIEvaluationPanel
+        project={{ ...sampleProject, aiEvaluation: { status: 'FAILED' } }}
+        isTeacher={true}
+        roomRubricConfirmed={true}
+      />
+    );
+
+    expect(await screen.findByText(/Evaluation Failed \(GITHUB_RATE_LIMITED\)/i)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /retry ai evaluation/i }));
+
+    expect(await screen.findByText('Retry succeeded.')).toBeInTheDocument();
+    expect(screen.queryByText(/Evaluation Failed \(GITHUB_RATE_LIMITED\)/i)).not.toBeInTheDocument();
+  });
 });

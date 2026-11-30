@@ -106,9 +106,11 @@ const fetchGitHubJson = async (url, fetchImpl = fetch) => {
 
     if (response.status === 403 || response.status === 429) {
         const remaining = response.headers?.get?.('x-ratelimit-remaining');
+        const resetEpoch = Number(response.headers?.get?.('x-ratelimit-reset') || 0);
+        const resetHint = resetEpoch ? ` (resets at ${new Date(resetEpoch * 1000).toISOString()})` : '';
         if (remaining === '0' || response.status === 429) {
             throw new GitHubFetchError(
-                'GitHub API rate limit reached while inspecting repository. Please retry later.',
+                `GitHub API rate limit reached while inspecting repository [HTTP ${response.status}]${resetHint}. Configure GITHUB_TOKEN or retry later.`,
                 'GITHUB_RATE_LIMITED',
                 503
             );
