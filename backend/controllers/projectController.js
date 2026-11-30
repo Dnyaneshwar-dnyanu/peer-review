@@ -1,16 +1,42 @@
+const mongoose = require('mongoose');
 const projectModel = require('../models/Projects');
 const userModel = require('../models/User');
 const roomModel = require('../models/Room');
-const reviewModel = require('../models/Reviews');   
+const reviewModel = require('../models/Reviews');
+const submissionVersionModel = require('../models/SubmissionVersion');
 const logger = require('../utils/logger');
 
 const { isUserIdMatch, isProjectMember, canAccessRoom } = require('../utils/accessHelpers');
+const { validateAndExtractPdf, PdfValidationError } = require('../services/pdfValidationService');
+const { validateGitHubRepoUrl } = require('../services/githubValidationService');
+const { uploadBuffer, openDownloadStream, getFileMetadata, deleteFile } = require('../services/storageService');
 
-const getRoomForProject = (projectId) =>
-    roomModel.findOne({ projects: projectId }).select('createdBy participants status');
+const getRoomForProject = (project) => {
+    if (project?.roomId) {
+        return roomModel.findById(project.roomId).select('roomName semester section maxMarks createdBy participants status aiEvaluationEnabled activeRubricId activeRubricVersion rubricStatus');
+    }
+    return roomModel.findOne({ projects: project._id || project }).select('roomName semester section maxMarks createdBy participants status aiEvaluationEnabled activeRubricId activeRubricVersion rubricStatus');
+};
+
+const parseMembersField = (members) => {
+    if (Array.isArray(members)) return members;
+    if (typeof members === 'string' && members.trim()) {
+        try {
+            const parsed = JSON.parse(members);
+            return Array.isArray(parsed) ? parsed : [];
+        } catch {
+            return [];
+        }
+    }
+    return [];
+};
 
 module.exports.getProjectInfo = async (req, res) => {
     try {
+        if (!mongoose.Types.ObjectId.isValid(req.params.projectID)) {
+            return res.status(400).json({ success: false, message: "Invalid project ID" });
+        }
+
         let project = await projectModel.findOne({ _id: req.params.projectID })
             .populate({
                 path: 'student',
@@ -22,11 +48,12 @@ module.exports.getProjectInfo = async (req, res) => {
                     path: 'reviewerID',
                     select: 'name usn'
                 }
-            });
+            })
+            .populate('latestSubmissionId');
         
         if (!project) return res.status(404).json({ success: false, message: "Project not found" });
 
-        const room = await getRoomForProject(project._id);
+        const room = await getRoomForProject(project);
         const isOwnerOrMember = isProjectMember(project, req.user._id);
 
         if (room) {
@@ -37,8 +64,19 @@ module.exports.getProjectInfo = async (req, res) => {
         } else if (req.user.role !== 'admin' && !isOwnerOrMember) {
             return res.status(403).json({ success: false, message: "Access denied" });
         }
+
+        const submissionVersions = await submissionVersionModel
+            .find({ projectId: project._id })
+            .sort({ version: -1 })
+            .populate('submittedBy', 'name usn')
+            .lean();
         
-        res.status(200).json({ success: true, project: project });
+        res.status(200).json({
+            success: true,
+            project: project,
+            room: room || null,
+            submissionVersions
+        });
     } catch (err) {
         logger.error("project.get-info.error", { error: err.message, stack: err.stack, requestId: req.id, userId: req.user?._id ? String(req.user._id) : null });
         res.status(500).json({ success: false, message: "Internal Server Error" });
@@ -46,8 +84,9 @@ module.exports.getProjectInfo = async (req, res) => {
 }
 
 module.exports.addProject = async (req, res) => {
+    let uploadedFileId = null;
     try {
-        let { title, description, type, members } = req.body;
+        let { title, description, type, members, githubUrl } = req.body;
 
         if (req.user.role !== 'student') {
             return res.status(403).json({ success: false, message: "Only students can submit projects" });
@@ -72,30 +111,106 @@ module.exports.addProject = async (req, res) => {
             return res.status(403).json({ success: false, message: "Join the room before submitting" });
         }
 
-        const membersList = Array.isArray(members) ? members : [];
+        const membersList = parseMembersField(members);
 
         if (type === "group" && membersList.length === 0) {
             return res.status(400).json({ success: false, message: "Group members are required" });
         }
 
-        let projectCreated;
-        if (type === "individual") {
-            projectCreated = await projectModel.create({
-                title,
-                description,
-                type,
-                student: req.user._id
+        const hasGithubInput = typeof githubUrl === 'string' && githubUrl.trim().length > 0;
+        const hasPdfFile = Boolean(req.file);
+
+        if (room.aiEvaluationEnabled) {
+            if (!hasPdfFile) {
+                return res.status(400).json({
+                    success: false,
+                    message: "Project documentation PDF is required for this classroom."
+                });
+            }
+            if (!hasGithubInput) {
+                return res.status(400).json({
+                    success: false,
+                    message: "Public GitHub repository URL is required for this classroom."
+                });
+            }
+        }
+
+        let validatedGithub = null;
+        if (hasGithubInput) {
+            const ghResult = validateGitHubRepoUrl(githubUrl);
+            if (!ghResult.valid) {
+                return res.status(400).json({ success: false, message: ghResult.error });
+            }
+            validatedGithub = ghResult;
+        }
+
+        let pdfInfo = null;
+        let storedPdf = null;
+        if (hasPdfFile) {
+            pdfInfo = await validateAndExtractPdf(req.file);
+            storedPdf = await uploadBuffer({
+                buffer: req.file.buffer,
+                filename: req.file.originalname,
+                contentType: 'application/pdf',
+                metadata: {
+                    purpose: 'project_documentation',
+                    roomId: String(room._id),
+                    uploadedBy: String(req.user._id),
+                    version: 1
+                }
+            });
+            uploadedFileId = storedPdf.fileId;
+        }
+
+        const hasSubmissionArtifact = Boolean(storedPdf || validatedGithub);
+
+        const projectPayload = {
+            title: title.trim(),
+            description,
+            type,
+            roomId: room._id,
+            githubUrl: validatedGithub ? validatedGithub.canonicalUrl : '',
+            currentSubmissionVersion: hasSubmissionArtifact ? 1 : 0,
+            student: req.user._id
+        };
+
+        if (type === "group") {
+            projectPayload.members = membersList;
+        }
+
+        const projectCreated = await projectModel.create(projectPayload);
+
+        if (hasSubmissionArtifact) {
+            const submission = await submissionVersionModel.create({
+                projectId: projectCreated._id,
+                roomId: room._id,
+                version: 1,
+                title: projectCreated.title,
+                description: projectCreated.description || '',
+                githubUrl: validatedGithub ? validatedGithub.canonicalUrl : '',
+                githubOwner: validatedGithub ? validatedGithub.owner : '',
+                githubRepo: validatedGithub ? validatedGithub.repo : '',
+                documentationPdf: storedPdf
+                    ? {
+                        fileId: storedPdf.fileId,
+                        filename: storedPdf.filename,
+                        mimeType: storedPdf.mimeType,
+                        sizeBytes: storedPdf.sizeBytes,
+                        sha256: storedPdf.sha256,
+                        pageCount: pdfInfo.pageCount,
+                        extractedTextLength: pdfInfo.extractedText.length,
+                        uploadedAt: new Date()
+                    }
+                    : {},
+                submittedBy: req.user._id,
+                submittedAt: new Date()
             });
 
-        } else {
-            projectCreated = await projectModel.create({
-                title,
-                description,
-                type,
-                members: membersList,
-                student: req.user._id
-            });
+            projectCreated.latestSubmissionId = submission._id;
+            await projectCreated.save();
+        }
 
+        if (type === "group") {
             await Promise.all(membersList.map(async member => {
                 let user = await userModel.findOne({ _id: member.id });
                 if (user) {
@@ -114,10 +229,272 @@ module.exports.addProject = async (req, res) => {
 
         res.status(201).json({ success: true, project: projectCreated });
     } catch (err) {
+        if (uploadedFileId) {
+            await deleteFile(uploadedFileId).catch(() => {});
+        }
+        if (err instanceof PdfValidationError) {
+            return res.status(err.statusCode).json({ success: false, code: err.code, message: err.message });
+        }
         logger.error("project.add.error", { error: err.message, stack: err.stack, requestId: req.id, userId: req.user?._id ? String(req.user._id) : null });
         res.status(500).json({ success: false, message: "Internal Server Error" });
     }
 }
+
+module.exports.updateProjectSubmission = async (req, res) => {
+    let uploadedFileId = null;
+    try {
+        if (req.user.role !== 'student') {
+            return res.status(403).json({ success: false, message: "Only students can update project submissions" });
+        }
+
+        const { projectID } = req.params;
+        if (!mongoose.Types.ObjectId.isValid(projectID)) {
+            return res.status(400).json({ success: false, message: "Invalid project ID" });
+        }
+
+        const project = await projectModel.findById(projectID);
+        if (!project) {
+            return res.status(404).json({ success: false, message: "Project not found" });
+        }
+
+        if (!isProjectMember(project, req.user._id)) {
+            return res.status(403).json({ success: false, message: "Unauthorized: You are not a member of this project" });
+        }
+
+        const room = await getRoomForProject(project);
+        if (!room) {
+            return res.status(404).json({ success: false, message: "Associated classroom not found" });
+        }
+
+        if (room.status !== 'OPEN') {
+            return res.status(400).json({ success: false, message: "Classroom is closed. Submissions can no longer be updated." });
+        }
+
+        const previousVersion = project.latestSubmissionId
+            ? await submissionVersionModel.findById(project.latestSubmissionId).lean()
+            : await submissionVersionModel.findOne({ projectId: project._id }).sort({ version: -1 }).lean();
+
+        const nextTitle = req.body.title !== undefined ? String(req.body.title).trim() : project.title;
+        if (!nextTitle || nextTitle.length <= 3) {
+            return res.status(400).json({ success: false, message: "Project title must be at least 4 characters" });
+        }
+        const nextDescription = req.body.description !== undefined ? String(req.body.description) : (project.description || '');
+
+        let validatedGithub = null;
+        if (req.body.githubUrl !== undefined) {
+            const rawGithub = String(req.body.githubUrl).trim();
+            if (rawGithub) {
+                const ghResult = validateGitHubRepoUrl(rawGithub);
+                if (!ghResult.valid) {
+                    return res.status(400).json({ success: false, message: ghResult.error });
+                }
+                validatedGithub = ghResult;
+            } else if (room.aiEvaluationEnabled) {
+                return res.status(400).json({ success: false, message: "GitHub repository URL is required for this classroom." });
+            }
+        } else if (previousVersion?.githubUrl) {
+            validatedGithub = {
+                canonicalUrl: previousVersion.githubUrl,
+                owner: previousVersion.githubOwner || '',
+                repo: previousVersion.githubRepo || ''
+            };
+        } else if (project.githubUrl) {
+            const ghResult = validateGitHubRepoUrl(project.githubUrl);
+            if (ghResult.valid) validatedGithub = ghResult;
+        }
+
+        let documentationPdfMeta = previousVersion?.documentationPdf?.fileId
+            ? { ...previousVersion.documentationPdf }
+            : null;
+
+        if (req.file) {
+            const pdfInfo = await validateAndExtractPdf(req.file);
+            const nextVerNumber = (project.currentSubmissionVersion || 0) + 1;
+            const storedPdf = await uploadBuffer({
+                buffer: req.file.buffer,
+                filename: req.file.originalname,
+                contentType: 'application/pdf',
+                metadata: {
+                    purpose: 'project_documentation',
+                    roomId: String(room._id),
+                    projectId: String(project._id),
+                    uploadedBy: String(req.user._id),
+                    version: nextVerNumber
+                }
+            });
+            uploadedFileId = storedPdf.fileId;
+            documentationPdfMeta = {
+                fileId: storedPdf.fileId,
+                filename: storedPdf.filename,
+                mimeType: storedPdf.mimeType,
+                sizeBytes: storedPdf.sizeBytes,
+                sha256: storedPdf.sha256,
+                pageCount: pdfInfo.pageCount,
+                extractedTextLength: pdfInfo.extractedText.length,
+                uploadedAt: new Date()
+            };
+        }
+
+        if (room.aiEvaluationEnabled && (!documentationPdfMeta?.fileId || !validatedGithub?.canonicalUrl)) {
+            if (uploadedFileId) await deleteFile(uploadedFileId).catch(() => {});
+            return res.status(400).json({
+                success: false,
+                message: "Both documentation PDF and public GitHub URL are required for this classroom."
+            });
+        }
+
+        if (!req.file && req.body.githubUrl === undefined && req.body.title === undefined && req.body.description === undefined) {
+            return res.status(400).json({
+                success: false,
+                message: "Please provide a new documentation PDF or updated project details."
+            });
+        }
+
+        const nextVersion = (project.currentSubmissionVersion || (previousVersion ? previousVersion.version : 0)) + 1;
+        const newSubmission = await submissionVersionModel.create({
+            projectId: project._id,
+            roomId: room._id,
+            version: nextVersion,
+            title: nextTitle,
+            description: nextDescription,
+            githubUrl: validatedGithub ? validatedGithub.canonicalUrl : '',
+            githubOwner: validatedGithub ? validatedGithub.owner : '',
+            githubRepo: validatedGithub ? validatedGithub.repo : '',
+            documentationPdf: documentationPdfMeta || {},
+            submittedBy: req.user._id,
+            submittedAt: new Date()
+        });
+
+        project.title = nextTitle;
+        project.description = nextDescription;
+        project.roomId = room._id;
+        project.githubUrl = validatedGithub ? validatedGithub.canonicalUrl : '';
+        project.currentSubmissionVersion = nextVersion;
+        project.latestSubmissionId = newSubmission._id;
+        project.submittedAt = newSubmission.submittedAt;
+        await project.save();
+
+        return res.status(200).json({
+            success: true,
+            message: `Submission updated to version ${nextVersion}.`,
+            project,
+            submission: newSubmission
+        });
+    } catch (err) {
+        if (uploadedFileId) {
+            await deleteFile(uploadedFileId).catch(() => {});
+        }
+        if (err instanceof PdfValidationError) {
+            return res.status(err.statusCode).json({ success: false, code: err.code, message: err.message });
+        }
+        logger.error("project.submission.update.error", { error: err.message, stack: err.stack, requestId: req.id, userId: req.user?._id ? String(req.user._id) : null });
+        return res.status(500).json({ success: false, message: "Failed to update project submission" });
+    }
+};
+
+module.exports.getProjectSubmissions = async (req, res) => {
+    try {
+        const { projectID } = req.params;
+        if (!mongoose.Types.ObjectId.isValid(projectID)) {
+            return res.status(400).json({ success: false, message: "Invalid project ID" });
+        }
+
+        const project = await projectModel.findById(projectID).lean();
+        if (!project) return res.status(404).json({ success: false, message: "Project not found" });
+
+        const room = await getRoomForProject(project);
+        const isOwnerOrMember = isProjectMember(project, req.user._id);
+
+        if (room) {
+            const allowed = canAccessRoom(room, req.user) || isOwnerOrMember;
+            if (!allowed) {
+                return res.status(403).json({ success: false, message: "Access denied" });
+            }
+        } else if (req.user.role !== 'admin' && !isOwnerOrMember) {
+            return res.status(403).json({ success: false, message: "Access denied" });
+        }
+
+        const submissions = await submissionVersionModel
+            .find({ projectId: project._id })
+            .sort({ version: -1 })
+            .populate('submittedBy', 'name usn')
+            .lean();
+
+        return res.status(200).json({
+            success: true,
+            currentSubmissionVersion: project.currentSubmissionVersion || 0,
+            submissions
+        });
+    } catch (err) {
+        logger.error("project.submissions.list.error", { error: err.message, stack: err.stack, requestId: req.id, userId: req.user?._id ? String(req.user._id) : null });
+        return res.status(500).json({ success: false, message: "Failed to load submission history" });
+    }
+};
+
+module.exports.downloadSubmissionPdf = async (req, res) => {
+    try {
+        const { projectID, version } = req.params;
+        if (!mongoose.Types.ObjectId.isValid(projectID)) {
+            return res.status(400).json({ success: false, message: "Invalid project ID" });
+        }
+
+        const project = await projectModel.findById(projectID).lean();
+        if (!project) return res.status(404).json({ success: false, message: "Project not found" });
+
+        const room = await getRoomForProject(project);
+        const isOwnerOrMember = isProjectMember(project, req.user._id);
+
+        if (room) {
+            const allowed = canAccessRoom(room, req.user) || isOwnerOrMember;
+            if (!allowed) {
+                return res.status(403).json({ success: false, message: "Access denied" });
+            }
+        } else if (req.user.role !== 'admin' && !isOwnerOrMember) {
+            return res.status(403).json({ success: false, message: "Access denied" });
+        }
+
+        const targetVersion = version === 'latest'
+            ? (project.currentSubmissionVersion || 1)
+            : Number(version);
+
+        if (!Number.isInteger(targetVersion) || targetVersion < 1) {
+            return res.status(400).json({ success: false, message: "Invalid submission version" });
+        }
+
+        const submission = await submissionVersionModel
+            .findOne({ projectId: project._id, version: targetVersion })
+            .lean();
+
+        if (!submission || !submission.documentationPdf?.fileId) {
+            return res.status(404).json({ success: false, message: "Documentation PDF not found for this version" });
+        }
+
+        const fileMeta = await getFileMetadata(submission.documentationPdf.fileId);
+        if (!fileMeta) {
+            return res.status(404).json({ success: false, message: "Documentation PDF file is missing" });
+        }
+
+        const dispositionType = req.query.download === '1' ? 'attachment' : 'inline';
+        res.setHeader('Content-Type', 'application/pdf');
+        res.setHeader('X-Content-Type-Options', 'nosniff');
+        res.setHeader(
+            'Content-Disposition',
+            `${dispositionType}; filename="${submission.documentationPdf.filename || `project-v${targetVersion}.pdf`}"`
+        );
+
+        const stream = openDownloadStream(submission.documentationPdf.fileId);
+        stream.on('error', (streamErr) => {
+            logger.error('project.submission.pdf-stream-error', { error: streamErr.message, requestId: req.id });
+            if (!res.headersSent) {
+                res.status(500).json({ success: false, message: "Failed to stream PDF" });
+            }
+        });
+        return stream.pipe(res);
+    } catch (err) {
+        logger.error("project.submission.pdf-download.error", { error: err.message, stack: err.stack, requestId: req.id, userId: req.user?._id ? String(req.user._id) : null });
+        return res.status(500).json({ success: false, message: "Failed to download documentation PDF" });
+    }
+};
 
 module.exports.getProjects = async (req, res) => {
     try {
@@ -356,6 +733,18 @@ module.exports.deleteProject = async (req, res) => {
         await reviewModel.deleteMany({
             _id: { $in: project.reviews.map(r => r._id) }
         });
+
+        const submissions = await submissionVersionModel.find({ projectId: project._id }).lean();
+        if (submissions.length > 0) {
+            const uniqueFileIds = [...new Set(
+                submissions
+                    .map((s) => s?.documentationPdf?.fileId)
+                    .filter(Boolean)
+                    .map(String)
+            )];
+            await Promise.all(uniqueFileIds.map((fileId) => deleteFile(fileId).catch(() => {})));
+            await submissionVersionModel.deleteMany({ projectId: project._id });
+        }
 
         await projectModel.deleteOne({ _id: project._id });
 

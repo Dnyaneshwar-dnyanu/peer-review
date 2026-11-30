@@ -1,5 +1,6 @@
 import { toast } from "react-toastify";
 import { useEffect, useState } from "react";
+import { FaFilePdf, FaGithub } from "react-icons/fa";
 import api from "../api/axios";
 
 function EvaluateForm({ project, maxMarks }) {
@@ -121,6 +122,42 @@ function EvaluateForm({ project, maxMarks }) {
                     <p className="text-white/70 mt-1">
                         {project.description}
                     </p>
+                    {(project.githubUrl || project.currentSubmissionVersion > 0) && (
+                        <div className="flex flex-wrap items-center gap-2 mt-3 text-xs">
+                            {project.githubUrl && (
+                                <a
+                                    href={project.githubUrl}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="inline-flex items-center gap-1.5 px-3 py-1 rounded-md bg-white/10 text-white border border-white/20 hover:bg-white/20 transition"
+                                >
+                                    <FaGithub /> GitHub Repo
+                                </a>
+                            )}
+                            {project.currentSubmissionVersion > 0 && (
+                                <button
+                                    type="button"
+                                    onClick={async () => {
+                                        try {
+                                            const res = await api.get(
+                                                `/api/projects/${project._id}/submissions/${project.currentSubmissionVersion}/pdf`,
+                                                { responseType: "blob", timeout: 60000 }
+                                            );
+                                            const blob = new Blob([res.data], { type: "application/pdf" });
+                                            const url = window.URL.createObjectURL(blob);
+                                            window.open(url, "_blank", "noopener,noreferrer");
+                                            setTimeout(() => window.URL.revokeObjectURL(url), 60000);
+                                        } catch (err) {
+                                            toast.error(err.response?.data?.message || "Failed to load PDF");
+                                        }
+                                    }}
+                                    className="inline-flex items-center gap-1.5 px-3 py-1 rounded-md bg-indigo-500/20 text-indigo-200 border border-indigo-400/30 hover:bg-indigo-500/30 transition"
+                                >
+                                    <FaFilePdf /> Docs PDF (v{project.currentSubmissionVersion})
+                                </button>
+                            )}
+                        </div>
+                    )}
                 </div>
                 <div>
                     <h2 className="text-2xl font-bold capitalize">

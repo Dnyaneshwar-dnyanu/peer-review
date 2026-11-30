@@ -3,6 +3,7 @@ const roomModel = require('../models/Room');
 const reviewModel = require('../models/Reviews');
 const projectModel = require('../models/Projects');
 const rubricModel = require('../models/Rubric');
+const submissionVersionModel = require('../models/SubmissionVersion');
 const { v4: uuidv4 } = require('uuid');
 const ExcelJS = require("exceljs");
 const mongoose = require('mongoose');
@@ -199,6 +200,17 @@ module.exports.deleteClassroom = async (req, res) => {
             await reviewModel.deleteMany({ _id: { $in: reviewIds } });
         }
         if (projectIds.length > 0) {
+            const submissions = await submissionVersionModel.find({ projectId: { $in: projectIds } }).lean();
+            if (submissions.length > 0) {
+                const uniqueFileIds = [...new Set(
+                    submissions
+                        .map((s) => s?.documentationPdf?.fileId)
+                        .filter(Boolean)
+                        .map(String)
+                )];
+                await Promise.all(uniqueFileIds.map((fileId) => deleteFile(fileId).catch(() => {})));
+                await submissionVersionModel.deleteMany({ projectId: { $in: projectIds } });
+            }
             await projectModel.deleteMany({ _id: { $in: projectIds } });
         }
 
@@ -435,11 +447,17 @@ module.exports.getClassroomData = async (req, res) => {
             })
             .populate({
                 path: 'projects',
-                select: 'title description student type members avgMarks submittedAt', 
-                populate: {
-                    path: 'student',
-                    select: 'name usn'
-                }
+                select: 'title description student type members avgMarks submittedAt roomId githubUrl currentSubmissionVersion latestSubmissionId',
+                populate: [
+                    {
+                        path: 'student',
+                        select: 'name usn'
+                    },
+                    {
+                        path: 'latestSubmissionId',
+                        select: 'version githubUrl documentationPdf.filename documentationPdf.sizeBytes documentationPdf.pageCount submittedAt'
+                    }
+                ]
             }).lean();
 
         if (!room) return res.status(404).json({ success: false, message: "Room not found" });

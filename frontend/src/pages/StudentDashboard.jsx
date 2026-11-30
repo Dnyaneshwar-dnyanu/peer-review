@@ -178,6 +178,33 @@ function StudentDashboard() {
                       <p className="text-white/70 mt-2">
                         <span className="text-white/90">Marks:</span> {project.avgMarks}
                       </p>
+                      {(project.currentSubmissionVersion > 0 || project.githubUrl) && (
+                        <div className="mt-3 flex flex-wrap items-center gap-2 text-xs">
+                          {project.currentSubmissionVersion > 0 && (
+                            <span className="px-2.5 py-0.5 rounded-full bg-cyan-500/20 text-cyan-200 border border-cyan-400/30">
+                              v{project.currentSubmissionVersion}
+                            </span>
+                          )}
+                          {project.githubUrl && (
+                            <a
+                              href={project.githubUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="px-2.5 py-0.5 rounded-full bg-white/10 text-white/80 border border-white/20 hover:bg-white/20 truncate max-w-[180px]"
+                            >
+                              GitHub Repo
+                            </a>
+                          )}
+                        </div>
+                      )}
+                      <div className="mt-4">
+                        <Link
+                          to={`/student/project/${project._id}`}
+                          className="inline-block px-3 py-1.5 text-xs font-semibold rounded-lg bg-indigo-500/20 text-indigo-200 border border-indigo-400/30 hover:bg-indigo-500/30 transition"
+                        >
+                          View Details &amp; Submission
+                        </Link>
+                      </div>
                       <button onClick={() => setDeleteProject(project._id)} className="absolute top-4 right-2 text-xl text-red-400 hover:text-red-600 hover:scale-110 transition">
                         <MdDelete />
                       </button>

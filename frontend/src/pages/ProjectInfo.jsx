@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { useParams, Link } from "react-router-dom";
 import { IoArrowBackOutline } from "react-icons/io5";
+import { FaFilePdf, FaGithub, FaHistory } from "react-icons/fa";
 import EditProject from "../components/EditProject";
 import ConfirmModal from "../components/ConfirmModel";
 import api from "../api/axios";
@@ -13,6 +14,7 @@ function ProjectInfo() {
     const projectID = useParams().projectID;
     const roomID = useParams().roomID;
     const [project, setProject] = useState({});
+    const [submissionVersions, setSubmissionVersions] = useState([]);
     const [room, setRoom] = useState();
     const [loading, setLoading] = useState(false);
     const [edit, setEdit] = useState(false);
@@ -40,6 +42,7 @@ function ProjectInfo() {
                 }
 
                 setProject(res.data.project);
+                setSubmissionVersions(res.data.submissionVersions || []);
 
             } catch (err) {
                 const message = err.response?.data?.message || "Failed to fetch project details";
@@ -199,7 +202,86 @@ function ProjectInfo() {
                         <span className="px-4 py-1.5 rounded-full bg-white/10 text-white/70 border border-white/20">
                             📅 {new Date(project?.submittedAt).toLocaleDateString()}
                         </span>
+
+                        {project?.currentSubmissionVersion > 0 && (
+                            <span className="px-4 py-1.5 rounded-full bg-emerald-500/20 text-emerald-200 border border-emerald-400/30">
+                                Submission v{project.currentSubmissionVersion}
+                            </span>
+                        )}
                     </div>
+
+                    {(project?.githubUrl || submissionVersions.length > 0) && (
+                        <div className="mt-4 p-4 rounded-2xl bg-slate-900/40 border border-slate-700/40 space-y-3">
+                            <div className="flex flex-wrap items-center gap-3">
+                                {project?.githubUrl && (
+                                    <a
+                                        href={project.githubUrl}
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-white/10 text-white border border-white/20 hover:bg-white/20 transition text-sm font-semibold"
+                                    >
+                                        <FaGithub /> {project.githubUrl}
+                                    </a>
+                                )}
+
+                                {project?.latestSubmissionId?.documentationPdf?.fileId && (
+                                    <button
+                                        type="button"
+                                        onClick={async () => {
+                                            try {
+                                                const res = await api.get(
+                                                    `/api/projects/${project._id}/submissions/${project.currentSubmissionVersion}/pdf`,
+                                                    { responseType: "blob", timeout: 60000 }
+                                                );
+                                                const blob = new Blob([res.data], { type: "application/pdf" });
+                                                const url = window.URL.createObjectURL(blob);
+                                                window.open(url, "_blank", "noopener,noreferrer");
+                                                setTimeout(() => window.URL.revokeObjectURL(url), 60000);
+                                            } catch (err) {
+                                                toast.error(err.response?.data?.message || "Failed to load documentation PDF");
+                                            }
+                                        }}
+                                        className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-indigo-500/20 text-indigo-200 border border-indigo-400/30 hover:bg-indigo-500/30 transition text-sm font-semibold"
+                                    >
+                                        <FaFilePdf /> View Documentation PDF ({project.latestSubmissionId.documentationPdf.filename})
+                                    </button>
+                                )}
+                            </div>
+
+                            {submissionVersions.length > 1 && (
+                                <div className="pt-2 border-t border-white/10">
+                                    <p className="inline-flex items-center gap-1.5 text-xs uppercase tracking-wider text-white/60 mb-2">
+                                        <FaHistory /> Submission Versions
+                                    </p>
+                                    <div className="flex flex-wrap gap-2">
+                                        {submissionVersions.map((sub) => (
+                                            <button
+                                                key={sub._id || sub.version}
+                                                type="button"
+                                                onClick={async () => {
+                                                    try {
+                                                        const res = await api.get(
+                                                            `/api/projects/${project._id}/submissions/${sub.version}/pdf`,
+                                                            { responseType: "blob", timeout: 60000 }
+                                                        );
+                                                        const blob = new Blob([res.data], { type: "application/pdf" });
+                                                        const url = window.URL.createObjectURL(blob);
+                                                        window.open(url, "_blank", "noopener,noreferrer");
+                                                        setTimeout(() => window.URL.revokeObjectURL(url), 60000);
+                                                    } catch (err) {
+                                                        toast.error(err.response?.data?.message || "PDF unavailable");
+                                                    }
+                                                }}
+                                                className="px-3 py-1 rounded-md bg-white/10 text-white/80 border border-white/20 hover:bg-white/20 text-xs"
+                                            >
+                                                v{sub.version} ({new Date(sub.submittedAt).toLocaleDateString()})
+                                            </button>
+                                        ))}
+                                    </div>
+                                </div>
+                            )}
+                        </div>
+                    )}
                     {/* Teamates Info */}
                     {
                         project.type === "group" && project.members?.length > 0 && (

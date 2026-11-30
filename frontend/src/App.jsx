@@ -8,6 +8,7 @@ import ProtectedRoute from './components/ProtectedRoute';
 import CreateRoom from './pages/CreateRoom';
 import TeacherRoom from './pages/TeacherRoom';
 import StudentRoom from './pages/StudentRoom';
+import StudentProjectDetails from './pages/StudentProjectDetails';
 import ProjectInfo from './pages/ProjectInfo';
 import Home from './pages/Home';
 
@@ -58,6 +59,13 @@ function App() {
                     <Route path='/student/room/:roomCode/:roomID' element={
                          <ProtectedRoute allowedRoles={["student"]}>
                               <StudentRoom />
+                         </ProtectedRoute>
+                    }
+                    />
+
+                    <Route path='/student/project/:projectID' element={
+                         <ProtectedRoute allowedRoles={["student"]}>
+                              <StudentProjectDetails />
                          </ProtectedRoute>
                     }
                     />

@@ -67,12 +67,14 @@ function StudentRoom() {
 
                     setRoom(data.room);
 
-                    setProjects(
-                         [...data.projects].sort(
-                              (a, b) =>
-                                   new Date(b.submittedAt) -
-                                   new Date(a.submittedAt)
-                         )
+                    const sorted = [...data.projects].sort(
+                         (a, b) =>
+                              new Date(b.submittedAt) -
+                              new Date(a.submittedAt)
+                    );
+                    setProjects(sorted);
+                    setSelectedProject((prev) =>
+                         prev ? sorted.find((p) => p._id === prev._id) || prev : null
                     );
 
                } catch (err) {
@@ -152,11 +154,14 @@ function StudentRoom() {
                     <div className={`   
                               overflow-hidden
                               transition-all duration-500 ease-in-out
-                              ${showForm ? 'max-h-[800px] opacity-100' : 'max-h-0 opacity-0'} `}>
-                         <AddProject onClose={() => {
-                              setShowForm(false);
-                              refreshRoomData();
-                         }} />
+                              ${showForm ? 'max-h-[1600px] opacity-100' : 'max-h-0 opacity-0'} `}>
+                         <AddProject
+                              aiEvaluationEnabled={Boolean(room.aiEvaluationEnabled)}
+                              onClose={() => {
+                                   setShowForm(false);
+                                   refreshRoomData();
+                              }}
+                         />
                     </div>
 
                </div>

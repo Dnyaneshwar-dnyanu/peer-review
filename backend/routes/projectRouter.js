@@ -1,11 +1,28 @@
 const express = require('express');
 const router = express.Router();
 const { validateUser } = require('../middleware/validateUser');
-const { getProjectInfo, addProject, getProjects, addReviewToProject, getReviews, getReviewStatus, updateProject, deleteProject } = require('../controllers/projectController');
-const { Mongoose } = require('mongoose');
+const { createPdfUploadMiddleware } = require('../middleware/uploadPdf');
+const {
+    getProjectInfo,
+    addProject,
+    updateProjectSubmission,
+    getProjectSubmissions,
+    downloadSubmissionPdf,
+    getProjects,
+    addReviewToProject,
+    getReviews,
+    getReviewStatus,
+    updateProject,
+    deleteProject
+} = require('../controllers/projectController');
+
+const uploadDocumentationPdf = createPdfUploadMiddleware('documentationPdf');
 
 router.get('/:projectID/getInfo', validateUser, getProjectInfo);
-router.post('/add/:roomID', validateUser, addProject);
+router.post('/add/:roomID', validateUser, uploadDocumentationPdf, addProject);
+router.put('/:projectID/submission', validateUser, uploadDocumentationPdf, updateProjectSubmission);
+router.get('/:projectID/submissions', validateUser, getProjectSubmissions);
+router.get('/:projectID/submissions/:version/pdf', validateUser, downloadSubmissionPdf);
 router.get('/getProjects/:roomID', validateUser, getProjects);
 router.post('/addReview/:projectID', validateUser, addReviewToProject);
 router.get('/getComments/:projectID', validateUser, getReviews);

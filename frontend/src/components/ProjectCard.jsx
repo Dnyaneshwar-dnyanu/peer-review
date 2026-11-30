@@ -49,6 +49,27 @@ function ProjectCard({ project, isAdmin, roomID, isActive, onSelectProject }) {
         👤 {project.student.name} • {project.student.usn}
       </p>
 
+      {(project.currentSubmissionVersion > 0 || project.githubUrl) && (
+        <div className="flex flex-wrap items-center gap-2 mt-2 text-[11px]">
+          {project.currentSubmissionVersion > 0 && (
+            <span className="px-2 py-0.5 rounded-full bg-cyan-500/20 text-cyan-200 border border-cyan-400/30 font-medium">
+              Docs v{project.currentSubmissionVersion}
+            </span>
+          )}
+          {project.githubUrl && (
+            <a
+              href={project.githubUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              onClick={(e) => e.stopPropagation()}
+              className="px-2 py-0.5 rounded-full bg-white/10 text-white/80 border border-white/20 hover:bg-white/20 transition"
+            >
+              GitHub ↗
+            </a>
+          )}
+        </div>
+      )}
+
       {/* Teamates Info */}
       {
         project.type === "group" && project.members?.length > 0 && (
@@ -102,6 +123,23 @@ function ProjectCard({ project, isAdmin, roomID, isActive, onSelectProject }) {
               "
             >
               View Info
+            </Link>
+          )}
+
+          {!isAdmin && viewType === "viewReview" && (
+            <Link
+              to={`/student/project/${project._id}`}
+              onClick={(e) => e.stopPropagation()}
+              className="
+                px-3 py-1 text-xs
+                bg-indigo-500/20 text-indigo-200
+                border border-indigo-400/30
+                rounded-md
+                hover:bg-indigo-500/30
+                transition
+              "
+            >
+              Manage
             </Link>
           )}
 

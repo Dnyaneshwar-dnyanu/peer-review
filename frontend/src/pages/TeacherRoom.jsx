@@ -47,9 +47,13 @@ function ClassroomPage() {
         const data = res.data;
 
         setRoom(data.room);
-        setProjects([...data.projects].sort(
+        const sortedProjects = [...data.projects].sort(
           (a, b) => new Date(b.submittedAt) - new Date(a.submittedAt)
-        ));
+        );
+        setProjects(sortedProjects);
+        setSelectedProject((prev) =>
+          prev ? sortedProjects.find((p) => p._id === prev._id) || prev : null
+        );
         setRoomCode(data.room.roomCode);
 
       } catch (err) {

@@ -29,6 +29,26 @@ const projectSchema = mongoose.Schema({
           required: true,
           index: true
      },
+     roomId: {
+          type: mongoose.Schema.Types.ObjectId,
+          ref: 'Room',
+          default: null,
+          index: true
+     },
+     githubUrl: {
+          type: String,
+          default: '',
+          trim: true
+     },
+     currentSubmissionVersion: {
+          type: Number,
+          default: 0
+     },
+     latestSubmissionId: {
+          type: mongoose.Schema.Types.ObjectId,
+          ref: 'SubmissionVersion',
+          default: null
+     },
      reviews: [
           {
                type: mongoose.Schema.Types.ObjectId,
