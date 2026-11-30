@@ -2,31 +2,120 @@ const userModel = require('../models/User');
 const roomModel = require('../models/Room');
 const reviewModel = require('../models/Reviews');
 const projectModel = require('../models/Projects');
+const rubricModel = require('../models/Rubric');
 const { v4: uuidv4 } = require('uuid');
 const ExcelJS = require("exceljs");
+const mongoose = require('mongoose');
 const logger = require('../utils/logger');
 
 const { isUserIdMatch, isProjectMember, canAccessRoom } = require('../utils/accessHelpers');
+const { validateRubricPayload } = require('./rubricController');
+const { deleteFile } = require('../services/storageService');
 
 // --- Admin Services ---
 
 module.exports.createClassroom = async (req, res) => {
     try {
-        let { roomName, semester, section, maxMarks } = req.body;
+        let {
+            roomName,
+            semester,
+            section,
+            maxMarks,
+            aiEvaluationEnabled,
+            rubricId,
+            criteria,
+            totalMaxMarks,
+            evaluationInstructions
+        } = req.body;
 
-        if (!roomName || !semester || !section || !maxMarks) {
+        const useAiEvaluation = aiEvaluationEnabled === true || aiEvaluationEnabled === 'true';
+
+        if (!roomName || !semester || !section || (!maxMarks && !useAiEvaluation)) {
             return res.status(400).json({ success: false, message: "All fields are required" });
         }
 
+        let confirmedRubric = null;
+        let validatedRubricData = null;
+
+        if (useAiEvaluation) {
+            if (!rubricId || !mongoose.Types.ObjectId.isValid(rubricId)) {
+                return res.status(400).json({
+                    success: false,
+                    message: "Evaluation criteria PDF and confirmed rubric are required for AI-enabled classrooms."
+                });
+            }
+
+            confirmedRubric = await rubricModel.findById(rubricId);
+            if (!confirmedRubric || !isUserIdMatch(confirmedRubric.createdBy, req.user._id)) {
+                return res.status(404).json({
+                    success: false,
+                    message: "Uploaded evaluation criteria rubric not found."
+                });
+            }
+
+            if (confirmedRubric.roomId || confirmedRubric.status !== 'DRAFT') {
+                return res.status(400).json({
+                    success: false,
+                    message: "This rubric draft has already been used. Please upload the criteria PDF again."
+                });
+            }
+
+            const effectiveTotal = totalMaxMarks ?? maxMarks ?? confirmedRubric.totalMaxMarks;
+            const validation = validateRubricPayload({
+                criteria: criteria ?? confirmedRubric.criteria,
+                totalMaxMarks: effectiveTotal,
+                evaluationInstructions: evaluationInstructions ?? confirmedRubric.evaluationInstructions
+            });
+
+            if (validation.error) {
+                return res.status(400).json({ success: false, message: validation.error });
+            }
+
+            if (maxMarks !== undefined && maxMarks !== '' && Number(maxMarks) !== validation.value.totalMaxMarks) {
+                return res.status(400).json({
+                    success: false,
+                    message: `Classroom max marks (${maxMarks}) must equal rubric total max marks (${validation.value.totalMaxMarks}).`
+                });
+            }
+
+            validatedRubricData = validation.value;
+            maxMarks = validation.value.totalMaxMarks;
+        }
+
+        const numericMaxMarks = Number(maxMarks);
+        if (!Number.isFinite(numericMaxMarks) || numericMaxMarks <= 0) {
+            return res.status(400).json({ success: false, message: "Maximum marks must be a positive number" });
+        }
+
         let room = await roomModel.create({
-            roomName, semester, section, maxMarks, createdBy: req.user._id, roomCode: ""
+            roomName,
+            semester,
+            section,
+            maxMarks: numericMaxMarks,
+            aiEvaluationEnabled: useAiEvaluation,
+            activeRubricId: confirmedRubric ? confirmedRubric._id : null,
+            activeRubricVersion: confirmedRubric ? confirmedRubric.version : null,
+            rubricStatus: confirmedRubric ? 'CONFIRMED' : 'NONE',
+            createdBy: req.user._id,
+            roomCode: ""
         });
+
+        if (confirmedRubric && validatedRubricData) {
+            confirmedRubric.roomId = room._id;
+            confirmedRubric.criteria = validatedRubricData.criteria;
+            confirmedRubric.totalMaxMarks = validatedRubricData.totalMaxMarks;
+            confirmedRubric.evaluationInstructions = validatedRubricData.evaluationInstructions;
+            confirmedRubric.status = 'CONFIRMED';
+            confirmedRubric.confirmedBy = req.user._id;
+            confirmedRubric.confirmedAt = new Date();
+            await confirmedRubric.save();
+        }
 
         let user = await userModel.findOne({ _id: req.user._id });
         user.roomsCreated.push(room._id);
         await user.save();
 
-        res.status(201).json({ success: true, room: room });
+        res.status(201).json({ success: true, room: room, rubric: confirmedRubric });
     } catch (err) {
         logger.error("classroom.create.error", { error: err.message, stack: err.stack, requestId: req.id, userId: req.user?._id ? String(req.user._id) : null });
         res.status(500).json({ success: false, message: "Internal Server Error" });
@@ -40,6 +129,13 @@ module.exports.openClassroom = async (req, res) => {
 
         if (!isUserIdMatch(room.createdBy, req.user._id)) {
             return res.status(403).json({ success: false, message: "Unauthorized: You do not own this room" });
+        }
+
+        if (room.aiEvaluationEnabled && (room.rubricStatus !== 'CONFIRMED' || !room.activeRubricId)) {
+            return res.status(400).json({
+                success: false,
+                message: "Confirm an evaluation rubric before opening an AI-enabled classroom."
+            });
         }
 
         let code = uuidv4().slice(0, 6).toUpperCase();
@@ -104,6 +200,16 @@ module.exports.deleteClassroom = async (req, res) => {
         }
         if (projectIds.length > 0) {
             await projectModel.deleteMany({ _id: { $in: projectIds } });
+        }
+
+        const rubrics = await rubricModel.find({ roomId: room._id }).lean();
+        if (rubrics.length > 0) {
+            await Promise.all(
+                rubrics.map((rubric) =>
+                    rubric?.sourcePdf?.fileId ? deleteFile(rubric.sourcePdf.fileId).catch(() => {}) : Promise.resolve()
+                )
+            );
+            await rubricModel.deleteMany({ roomId: room._id });
         }
 
         await roomModel.findByIdAndDelete(roomID);

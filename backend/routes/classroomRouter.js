@@ -1,10 +1,25 @@
 const express = require('express');
 const { validateUser } = require('../middleware/validateUser');
 const { isAdmin } = require('../middleware/isAdmin');
-const { createClassroom, getClassroomData, exportEvalutionToCSV, openClassroom, closeClassroom, deleteClassroom, exportEvalutionToExcel } = require('../controllers/classroomController');
+const { createPdfUploadMiddleware } = require('../middleware/uploadPdf');
+const { createClassroom, getClassroomData, openClassroom, closeClassroom, deleteClassroom, exportEvalutionToExcel } = require('../controllers/classroomController');
+const {
+    uploadCriteriaPdf,
+    confirmRoomRubric,
+    getRoomRubricForTeacher,
+    downloadRubricPdf
+} = require('../controllers/rubricController');
+
 const router = express.Router();
+const uploadRubricPdf = createPdfUploadMiddleware('criteriaPdf');
 
 router.post('/createRoom', validateUser, isAdmin, createClassroom);
+router.post('/rubrics/upload', validateUser, isAdmin, uploadRubricPdf, uploadCriteriaPdf);
+router.get('/rubrics/:rubricId/pdf', validateUser, isAdmin, downloadRubricPdf);
+router.post('/rooms/:roomId/rubric/upload', validateUser, isAdmin, uploadRubricPdf, uploadCriteriaPdf);
+router.put('/rooms/:roomId/rubric/:rubricId/confirm', validateUser, isAdmin, confirmRoomRubric);
+router.get('/rooms/:roomId/rubric', validateUser, isAdmin, getRoomRubricForTeacher);
+router.get('/rooms/:roomId/rubric/:rubricId/pdf', validateUser, isAdmin, downloadRubricPdf);
 router.get('/getRoomData/:roomId', validateUser, getClassroomData);
 router.get('/export/:roomID', validateUser, isAdmin, exportEvalutionToExcel);
 router.post('/openRoom/:roomID', validateUser, isAdmin, openClassroom);

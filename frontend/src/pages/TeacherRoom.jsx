@@ -4,8 +4,10 @@ import { FaProjectDiagram, FaPlus, FaUsers } from "react-icons/fa";
 import { useParams, useNavigate } from "react-router-dom";
 import ProjectCard from "../components/ProjectCard";
 import EvaluateProject from "../components/EvaluateProject";
+import RubricModal from "../components/RubricModal";
 import { IoArrowBackOutline } from "react-icons/io5";
 import { MdGetApp } from "react-icons/md";
+import { FaClipboardList } from "react-icons/fa";
 import { MdOutlineSignalWifiStatusbarConnectedNoInternet4, MdOutlineSignalWifiStatusbar4Bar } from "react-icons/md";
 import { Link } from "react-router-dom";
 import { HashLink } from "react-router-hash-link";
@@ -22,6 +24,7 @@ function ClassroomPage() {
   const [projects, setProjects] = useState([]);
   const [showProjects, setShowProjects] = useState(false);
   const [roomCode, setRoomCode] = useState("");
+  const [showRubricModal, setShowRubricModal] = useState(false);
 
   useEffect(() => {
 
@@ -208,7 +211,7 @@ function ClassroomPage() {
               </span>
             </p>
 
-            <div className="mt-5">
+            <div className="mt-5 flex flex-wrap items-center gap-3">
               {
                 room && room.status === "OPEN" ?
                   <button
@@ -225,6 +228,17 @@ function ClassroomPage() {
                     {closeRoomButton ? "Opening Classroom..." : "Open Classroom"}
                   </button>
               }
+
+              <button
+                type="button"
+                onClick={() => setShowRubricModal(true)}
+                className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-indigo-500/20 text-indigo-200 border border-indigo-400/30 hover:bg-indigo-500/30 transition font-semibold"
+              >
+                <FaClipboardList />
+                {room?.rubricStatus === "CONFIRMED"
+                  ? `Rubric v${room.activeRubricVersion || 1}`
+                  : "Evaluation Criteria"}
+              </button>
             </div>
           </div>
 
@@ -357,6 +371,20 @@ function ClassroomPage() {
           </div>
         </div>
       </div>
+
+      <RubricModal
+        isOpen={showRubricModal}
+        roomId={roomId}
+        onClose={() => setShowRubricModal(false)}
+        onRubricUpdated={async () => {
+          try {
+            const resData = await api.get(`/api/admin/getRoomData/${roomId}`);
+            setRoom(resData.data.room);
+          } catch (err) {
+            console.error(err);
+          }
+        }}
+      />
     </>
   );
 }

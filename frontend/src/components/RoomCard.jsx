@@ -54,6 +54,16 @@ function RoomCard({ Room, onUpdate }) {
                          </span>
                     </p>
 
+                    {Room.aiEvaluationEnabled && (
+                         <p className="text-xs mt-2">
+                              <span className="px-2.5 py-0.5 rounded-full bg-indigo-500/20 text-indigo-200 border border-indigo-400/30 font-medium">
+                                   {Room.rubricStatus === 'CONFIRMED'
+                                        ? `AI Rubric v${Room.activeRubricVersion || 1}`
+                                        : 'Rubric Pending'}
+                              </span>
+                         </p>
+                    )}
+
                     <button onClick={() => setDeleteRoom(true)} className="absolute top-6 right-4 text-xl text-red-400 hover:text-red-600 hover:scale-110 transition">
                          <MdDelete />
                     </button>
