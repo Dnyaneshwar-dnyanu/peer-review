@@ -159,7 +159,7 @@ function ClassroomPage() {
       let fileName = "evaluation.xlsx";
 
       if (contentDisposition) {
-        const match = contentDisposition.match(/filename="?(.+)"?/);
+        const match = contentDisposition.match(/filename="?([^";]+)"?/);
         if (match) fileName = match[1];
       }
 
@@ -316,6 +316,9 @@ function ClassroomPage() {
                 <span>📄</span>
                 Get Excel File
               </button>
+              <p className="text-[11px] text-white/60 mt-1.5">
+                Includes Final Results &amp; Guide Allotment
+              </p>
             </div>
           </div>
         </div>

@@ -7,7 +7,6 @@ const submissionVersionModel = require('../models/SubmissionVersion');
 const aiEvaluationModel = require('../models/AIEvaluation');
 const teacherEvaluationModel = require('../models/TeacherEvaluation');
 const { v4: uuidv4 } = require('uuid');
-const ExcelJS = require("exceljs");
 const mongoose = require('mongoose');
 const logger = require('../utils/logger');
 
@@ -15,6 +14,7 @@ const { isUserIdMatch, isProjectMember, canAccessRoom } = require('../utils/acce
 const { validateRubricPayload } = require('./rubricController');
 const { deleteFile } = require('../services/storageService');
 const { sanitizeFinalEvaluationForStudent } = require('../services/finalMarksService');
+const { buildClassroomEvaluationWorkbook } = require('../services/excelExportService');
 
 // --- Admin Services ---
 
@@ -269,110 +269,9 @@ module.exports.exportEvalutionToExcel = async (req, res) => {
             return res.status(403).json({ success: false, message: "Unauthorized: You do not own this room" });
         }
 
-        const workbook = new ExcelJS.Workbook();
-        const worksheet = workbook.addWorksheet('Guide Allotment');
-
-        // 🔹 TITLE (merged)
-        worksheet.mergeCells('A1:E1');
-        worksheet.getCell('A1').value = `${room.roomName} Projects Evaluation (Sem: ${room.semester}, Sec: ${room.section})`;
-        worksheet.getCell('A1').font = { bold: true, size: 16 };
-        worksheet.getCell('A1').alignment = { horizontal: 'center' };
-
-        // 🔹 HEADER
-        const header = ["SI. No.", "USN", "Name of the Students", "Project Title", "Marks"];
-        const headerRow = worksheet.addRow(header);
-
-        headerRow.font = { bold: true };
-        headerRow.alignment = { horizontal: 'center' };
-
-        headerRow.eachCell(cell => {
-            cell.border = {
-                top: { style: 'thin' },
-                left: { style: 'thin' },
-                bottom: { style: 'thin' },
-                right: { style: 'thin' }
-            };
-        });
-
-        let rowIndex = 3;
-        let serialNo = 1;
-
-        room.projects.forEach(project => {
-
-            const startRow = rowIndex;
-
-            if (project.type === 'group') {
-
-                const students = [
-                    {
-                        name: project.student?.name,
-                        usn: project.student?.usn
-                    },
-                    ...(project.members || [])
-                ];
-
-                students.forEach((stu, i) => {
-                    const row = worksheet.addRow([
-                        i === 0 ? serialNo : "",
-                        stu.usn || "N/A",
-                        stu.name || "N/A",
-                        i === 0 ? project.title : "",
-                        i === 0 ? project.avgMarks : ""
-                    ]);
-
-                    row.eachCell(cell => {
-                        cell.border = {
-                            top: { style: 'thin' },
-                            left: { style: 'thin' },
-                            bottom: { style: 'thin' },
-                            right: { style: 'thin' }
-                        };
-                    });
-
-                    rowIndex++;
-                });
-
-                worksheet.mergeCells(`A${startRow}:A${rowIndex - 1}`);
-                worksheet.mergeCells(`D${startRow}:D${rowIndex - 1}`);
-                worksheet.mergeCells(`E${startRow}:E${rowIndex - 1}`);
-
-                serialNo++;
-            }
-
-            else {
-                const row = worksheet.addRow([
-                    serialNo,
-                    project.student?.usn || "N/A",
-                    project.student?.name || "N/A",
-                    project.title,
-                    project.avgMarks
-                ]);
-
-                row.eachCell(cell => {
-                    cell.border = {
-                        top: { style: 'thin' },
-                        left: { style: 'thin' },
-                        bottom: { style: 'thin' },
-                        right: { style: 'thin' }
-                    };
-                });
-
-                rowIndex++;
-                serialNo++;
-            }
-        });
-
-        // 🔹 Column width
-        worksheet.columns = [
-            { width: 7 },
-            { width: 15 },
-            { width: 30 },
-            { width: 30 },
-            { width: 10 }
-        ];
-
-        worksheet.columns[0].alignment = { horizontal: 'center'};
-        worksheet.columns[4].alignment = { horizontal: 'center'};
+        const workbook = buildClassroomEvaluationWorkbook(room);
+        const safeName = String(`${room.roomName}_${room.semester}_${room.section}`)
+            .replace(/[^\w.\-]+/g, '_');
 
         // 🔹 Response
         res.setHeader(
@@ -382,7 +281,7 @@ module.exports.exportEvalutionToExcel = async (req, res) => {
 
         res.setHeader(
             "Content-Disposition",
-            `attachment; filename=${room.roomName}_${room.semester}_${room.section}.xlsx`
+            `attachment; filename="${safeName}.xlsx"`
         );
 
         await workbook.xlsx.write(res);
