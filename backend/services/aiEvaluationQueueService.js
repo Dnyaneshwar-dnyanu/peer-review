@@ -10,6 +10,7 @@ const { validateAndExtractPdf } = require('./pdfValidationService');
 const { fetchPublicRepositoryContext } = require('./githubService');
 const { evaluateProjectWithAI } = require('./aiEvaluationService');
 const { ensureAndStoreAIEvaluationPdf } = require('./pdfReportService');
+const { recalculateFinalEvaluation } = require('./finalMarksService');
 
 const pendingQueue = [];
 const queuedIds = new Set();
@@ -178,6 +179,8 @@ const executeEvaluationJob = async (evaluationId) => {
                 }
             }
         );
+
+        await recalculateFinalEvaluation(project._id, 'ai_evaluation_completed');
 
         // Pre-generate and cache downloadable PDF report (non-fatal if deferred to download)
         try {

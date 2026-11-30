@@ -87,6 +87,11 @@ function ProjectCard({ project, isAdmin, roomID, isActive, onSelectProject }) {
               Teacher: {Number(project.teacherEvaluationSummary.normalizedMarks).toFixed(1)}/100
             </span>
           )}
+          {project.finalEvaluation?.status === "PUBLISHED" && typeof project.finalEvaluation.finalMarks === "number" && (
+            <span className="px-2 py-0.5 rounded-full border font-medium bg-emerald-500/25 text-emerald-200 border-emerald-400/40">
+              Final: {Number(project.finalEvaluation.finalMarks).toFixed(2)}/100
+            </span>
+          )}
         </div>
       )}
 

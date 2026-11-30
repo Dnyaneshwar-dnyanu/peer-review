@@ -7,6 +7,7 @@ import api from "../api/axios";
 import Loader from "../components/Loader";
 import UpdateSubmissionModal from "../components/UpdateSubmissionModal";
 import AIEvaluationPanel from "../components/AIEvaluationPanel";
+import FinalEvaluationSummary from "../components/FinalEvaluationSummary";
 
 function StudentProjectDetails() {
   const { projectID } = useParams();
@@ -188,6 +189,11 @@ function StudentProjectDetails() {
               </div>
             </div>
           )}
+        </div>
+
+        {/* Final Evaluation Summary (visible to owning student once published) */}
+        <div className="mb-8">
+          <FinalEvaluationSummary project={project} isTeacher={false} />
         </div>
 
         {/* AI Evaluation Report (read-only for owning student) */}

@@ -6,6 +6,7 @@ import EditProject from "../components/EditProject";
 import ConfirmModal from "../components/ConfirmModel";
 import AIEvaluationPanel from "../components/AIEvaluationPanel";
 import TeacherEvaluationForm from "../components/TeacherEvaluationForm";
+import FinalEvaluationSummary from "../components/FinalEvaluationSummary";
 import api from "../api/axios";
 import { toast } from "react-toastify";
 import { useNavigate } from "react-router-dom";
@@ -340,6 +341,19 @@ function ProjectInfo() {
                             project={project}
                             maxMarks={room?.maxMarks}
                             onSaved={async () => {
+                                try {
+                                    const resInfo = await api.get(`/api/projects/${projectID}/getInfo`);
+                                    if (resInfo.data?.project) setProject(resInfo.data.project);
+                                } catch (err) {
+                                    console.error(err);
+                                }
+                            }}
+                        />
+
+                        <FinalEvaluationSummary
+                            project={project}
+                            isTeacher={true}
+                            onPublished={async () => {
                                 try {
                                     const resInfo = await api.get(`/api/projects/${projectID}/getInfo`);
                                     if (resInfo.data?.project) setProject(resInfo.data.project);

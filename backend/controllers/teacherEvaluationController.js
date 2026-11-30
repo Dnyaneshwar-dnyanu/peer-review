@@ -6,6 +6,7 @@ const aiEvaluationModel = require('../models/AIEvaluation');
 const teacherEvaluationModel = require('../models/TeacherEvaluation');
 const logger = require('../utils/logger');
 const { isUserIdMatch } = require('../utils/accessHelpers');
+const { recalculateFinalEvaluation } = require('../services/finalMarksService');
 
 const resolveRoomForProject = (project) => {
     if (project?.roomId) {
@@ -240,10 +241,13 @@ module.exports.saveTeacherEvaluation = async (req, res) => {
         };
         await project.save();
 
+        const finalEvaluation = await recalculateFinalEvaluation(project._id, 'teacher_evaluation_saved');
+
         return res.status(200).json({
             success: true,
             message: 'Teacher evaluation saved successfully.',
-            teacherEvaluation
+            teacherEvaluation,
+            finalEvaluation
         });
     } catch (err) {
         logger.error('teacher-eval.save.error', {

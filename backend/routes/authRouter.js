@@ -2,6 +2,7 @@ const express = require('express');
 const { registerUser, loginUser, forgotPassword, refreshToken, validateStudent, logoutUser } = require('../controllers/authController');
 const { validateUser } = require('../middleware/validateUser');
 const userModel = require('../models/User');
+const { sanitizeFinalEvaluationForStudent } = require('../services/finalMarksService');
 
 const router = express.Router();
 const rateLimit = require('express-rate-limit');
@@ -31,6 +32,16 @@ router.get('/getData', validateUser, async (req, res) => {
           user = await user.populate('roomsCreated');
      } else {
           user = await user.populate('projects');
+          const safeUser = user.toObject();
+          safeUser.projects = (safeUser.projects || []).map((proj) => {
+               const sanitizedFinal = sanitizeFinalEvaluationForStudent(proj.finalEvaluation);
+               const copy = { ...proj, finalEvaluation: sanitizedFinal };
+               if (sanitizedFinal.status !== 'PUBLISHED') {
+                    delete copy.teacherEvaluationSummary;
+               }
+               return copy;
+          });
+          return res.send({ success: true, user: safeUser });
      }
 
      res.send({ success: true, user: user });     

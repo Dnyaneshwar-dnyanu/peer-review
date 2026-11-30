@@ -176,8 +176,17 @@ function StudentDashboard() {
                         {project.description}
                       </p>
                       <p className="text-white/70 mt-2">
-                        <span className="text-white/90">Marks:</span> {project.avgMarks}
+                        <span className="text-white/90">Peer Marks:</span> {project.avgMarks}
                       </p>
+                      {project.finalEvaluation?.status === "PUBLISHED" && typeof project.finalEvaluation.finalMarks === "number" ? (
+                        <p className="text-emerald-300 text-sm font-semibold mt-1">
+                          Final Score: {Number(project.finalEvaluation.finalMarks).toFixed(2)} / 100 (Published)
+                        </p>
+                      ) : project.currentSubmissionVersion > 0 ? (
+                        <p className="text-yellow-200/80 text-xs mt-1">
+                          Final Score: Pending Publication
+                        </p>
+                      ) : null}
                       {(project.currentSubmissionVersion > 0 || project.githubUrl) && (
                         <div className="mt-3 flex flex-wrap items-center gap-2 text-xs">
                           {project.currentSubmissionVersion > 0 && (

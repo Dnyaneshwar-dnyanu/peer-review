@@ -6,6 +6,7 @@ import ProjectCard from "../components/ProjectCard";
 import RubricModal from "../components/RubricModal";
 import AIEvaluationPanel from "../components/AIEvaluationPanel";
 import TeacherEvaluationForm from "../components/TeacherEvaluationForm";
+import FinalEvaluationSummary from "../components/FinalEvaluationSummary";
 import { IoArrowBackOutline } from "react-icons/io5";
 import { MdGetApp } from "react-icons/md";
 import { FaClipboardList } from "react-icons/fa";
@@ -391,6 +392,17 @@ function ClassroomPage() {
                   >
                     Teacher Evaluation
                   </button>
+                  <button
+                    type="button"
+                    onClick={() => setRightTab("final")}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-semibold border transition ${
+                      rightTab === "final"
+                        ? "bg-white text-indigo-900 border-white"
+                        : "bg-white/10 text-white/80 border-white/20 hover:bg-white/20"
+                    }`}
+                  >
+                    Final Grade
+                  </button>
                 </div>
               )}
             </div>
@@ -421,12 +433,34 @@ function ClassroomPage() {
                       }}
                     />
                   </div>
-                  :
+                  : rightTab === "review" ?
                   <div className="p-3">
                     <TeacherEvaluationForm
                       project={selectedProject}
                       maxMarks={room.maxMarks}
                       onSaved={async () => {
+                        try {
+                          const resData = await api.get(`/api/admin/getRoomData/${roomId}`);
+                          setRoom(resData.data.room);
+                          const sorted = [...resData.data.projects].sort(
+                            (a, b) => new Date(b.submittedAt) - new Date(a.submittedAt)
+                          );
+                          setProjects(sorted);
+                          setSelectedProject((prev) =>
+                            prev ? sorted.find((p) => p._id === prev._id) || prev : null
+                          );
+                        } catch (err) {
+                          console.error(err);
+                        }
+                      }}
+                    />
+                  </div>
+                  :
+                  <div className="p-3">
+                    <FinalEvaluationSummary
+                      project={selectedProject}
+                      isTeacher={true}
+                      onPublished={async () => {
                         try {
                           const resData = await api.get(`/api/admin/getRoomData/${roomId}`);
                           setRoom(resData.data.room);

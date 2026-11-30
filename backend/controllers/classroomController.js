@@ -14,6 +14,7 @@ const logger = require('../utils/logger');
 const { isUserIdMatch, isProjectMember, canAccessRoom } = require('../utils/accessHelpers');
 const { validateRubricPayload } = require('./rubricController');
 const { deleteFile } = require('../services/storageService');
+const { sanitizeFinalEvaluationForStudent } = require('../services/finalMarksService');
 
 // --- Admin Services ---
 
@@ -456,7 +457,7 @@ module.exports.getClassroomData = async (req, res) => {
             })
             .populate({
                 path: 'projects',
-                select: 'title description student type members avgMarks submittedAt roomId githubUrl currentSubmissionVersion latestSubmissionId aiEvaluation teacherEvaluationSummary peerEvaluationSummary',
+                select: 'title description student type members avgMarks submittedAt roomId githubUrl currentSubmissionVersion latestSubmissionId aiEvaluation teacherEvaluationSummary peerEvaluationSummary finalEvaluation',
                 populate: [
                     {
                         path: 'student',
@@ -475,14 +476,22 @@ module.exports.getClassroomData = async (req, res) => {
             return res.status(403).json({ success: false, message: "Access denied" });
         }
 
-        // Prevent leaking private AI evaluation marks/reports of other students in StudentRoom
+        // Prevent leaking private AI/teacher/unpublished final marks of other students in StudentRoom
         const visibleProjects = req.user.role === 'admin'
             ? room.projects
             : (room.projects || []).map((proj) => {
-                if (isProjectMember(proj, req.user._id)) return proj;
+                if (isProjectMember(proj, req.user._id)) {
+                    const ownerCopy = { ...proj };
+                    ownerCopy.finalEvaluation = sanitizeFinalEvaluationForStudent(ownerCopy.finalEvaluation);
+                    if (ownerCopy.finalEvaluation.status !== 'PUBLISHED') {
+                        delete ownerCopy.teacherEvaluationSummary;
+                    }
+                    return ownerCopy;
+                }
                 const sanitized = { ...proj };
                 delete sanitized.aiEvaluation;
                 delete sanitized.teacherEvaluationSummary;
+                delete sanitized.finalEvaluation;
                 return sanitized;
             });
 

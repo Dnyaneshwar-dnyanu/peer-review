@@ -91,6 +91,43 @@ const projectSchema = mongoose.Schema({
           peerAvgNormalizedMarks: { type: Number, default: null },
           recalculatedAt: { type: Date, default: null }
      },
+     finalEvaluation: {
+          status: {
+               type: String,
+               enum: ['PENDING', 'READY_FOR_APPROVAL', 'PUBLISHED'],
+               default: 'PENDING'
+          },
+          aiMarks: { type: Number, default: null },
+          teacherMarks: { type: Number, default: null },
+          peerAvgMarks: { type: Number, default: null },
+          finalMarks: { type: Number, default: null },
+          submissionVersion: { type: Number, default: 0 },
+          rubricVersion: { type: Number, default: null },
+          calculatedAt: { type: Date, default: null },
+          approvedBy: {
+               type: mongoose.Schema.Types.ObjectId,
+               ref: 'User',
+               default: null
+          },
+          approvedAt: { type: Date, default: null },
+          publishedAt: { type: Date, default: null },
+          history: [
+               {
+                    status: {
+                         type: String,
+                         enum: ['PENDING', 'READY_FOR_APPROVAL', 'PUBLISHED']
+                    },
+                    aiMarks: { type: Number, default: null },
+                    teacherMarks: { type: Number, default: null },
+                    peerAvgMarks: { type: Number, default: null },
+                    finalMarks: { type: Number, default: null },
+                    submissionVersion: { type: Number, default: 0 },
+                    rubricVersion: { type: Number, default: null },
+                    calculatedAt: { type: Date, default: Date.now },
+                    triggerReason: { type: String, default: '' }
+               }
+          ]
+     },
      reviews: [
           {
                type: mongoose.Schema.Types.ObjectId,

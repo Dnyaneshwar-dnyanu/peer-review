@@ -14,6 +14,7 @@ const { validateAndExtractPdf, PdfValidationError } = require('../services/pdfVa
 const { validateGitHubRepoUrl } = require('../services/githubValidationService');
 const { uploadBuffer, openDownloadStream, getFileMetadata, deleteFile } = require('../services/storageService');
 const { recalculatePeerAverage } = require('../services/peerReviewService');
+const { recalculateFinalEvaluation, sanitizeFinalEvaluationForStudent } = require('../services/finalMarksService');
 
 const getRoomForProject = (project) => {
     if (project?.roomId) {
@@ -79,6 +80,13 @@ module.exports.getProjectInfo = async (req, res) => {
         projectObj.reviews = (projectObj.reviews || []).filter(
             (rev) => !rev.status || rev.status === 'VALID'
         );
+
+        if (req.user.role !== 'admin') {
+            projectObj.finalEvaluation = sanitizeFinalEvaluationForStudent(projectObj.finalEvaluation);
+            if (projectObj.finalEvaluation.status !== 'PUBLISHED') {
+                delete projectObj.teacherEvaluationSummary;
+            }
+        }
         
         res.status(200).json({
             success: true,
@@ -382,6 +390,8 @@ module.exports.updateProjectSubmission = async (req, res) => {
         project.latestSubmissionId = newSubmission._id;
         project.submittedAt = newSubmission.submittedAt;
         await project.save();
+
+        await recalculateFinalEvaluation(project._id, 'submission_updated');
 
         return res.status(200).json({
             success: true,
@@ -721,6 +731,7 @@ module.exports.addReviewToProject = async (req, res) => {
         }
 
         const peerEvaluationSummary = await recalculatePeerAverage(project._id);
+        await recalculateFinalEvaluation(project._id, 'peer_review_added');
 
         res.status(200).json({
             success: true,
@@ -761,6 +772,7 @@ module.exports.updatePeerReviewStatus = async (req, res) => {
         }
 
         const peerEvaluationSummary = await recalculatePeerAverage(project._id);
+        await recalculateFinalEvaluation(project._id, 'peer_review_status_updated');
 
         return res.status(200).json({
             success: true,
