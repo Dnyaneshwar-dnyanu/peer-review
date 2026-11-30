@@ -146,7 +146,7 @@ The export includes:
 
 ## 🏗️ Architecture Diagram
 
-<img width="1300" height="500" alt="System Architecture" src="https://github.com/user-attachments/assets/65f91d02-6ed0-4e76-ba1f-f8920b9ac506" />
+<img width="1300" height="700" alt="image" src="https://github.com/user-attachments/assets/7ba3b0c4-5557-46ce-a6fc-d55cd55cec84" />
 
 ---
 
