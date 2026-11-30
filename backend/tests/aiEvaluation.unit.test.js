@@ -101,6 +101,45 @@ describe('githubService', () => {
     expect(ctx.fileContents).toHaveLength(2);
   });
 
+  it('prefers raw.githubusercontent.com for public files so REST rate-limit quota is conserved', async () => {
+    const calledUrls = [];
+    const mockFetch = async (url) => {
+      calledUrls.push(url);
+      if (url.endsWith('/repos/octocat/raw-demo')) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({ full_name: 'octocat/raw-demo', default_branch: 'main', private: false })
+        };
+      }
+      if (url.includes('/git/trees/main')) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            truncated: false,
+            tree: [{ path: 'server.js', type: 'blob', size: 100 }]
+          })
+        };
+      }
+      if (url.startsWith('https://raw.githubusercontent.com/octocat/raw-demo/main/server.js')) {
+        return {
+          ok: true,
+          status: 200,
+          text: async () => 'console.log("from raw");'
+        };
+      }
+      return { ok: false, status: 404, json: async () => ({}) };
+    };
+
+    const ctx = await fetchPublicRepositoryContext('https://github.com/octocat/raw-demo', {
+      fetchImpl: mockFetch
+    });
+
+    expect(ctx.fileContents[0].content).toBe('console.log("from raw");');
+    expect(calledUrls.some((u) => u.includes('/contents/server.js'))).toBe(false);
+  });
+
   it('rejects private or missing repositories cleanly', async () => {
     await expect(
       fetchPublicRepositoryContext('https://github.com/octocat/private-repo', {

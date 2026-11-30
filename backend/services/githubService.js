@@ -131,6 +131,37 @@ const fetchGitHubJson = async (url, fetchImpl = fetch) => {
     return response.json();
 };
 
+const fetchRawPublicFile = async (url, fetchImpl = fetch) => {
+    let response;
+    try {
+        response = await fetchImpl(url, {
+            method: 'GET',
+            headers: { 'User-Agent': 'PeerReview-AI-Evaluator/1.0' },
+            signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS)
+        });
+    } catch (err) {
+        throw new GitHubFetchError(
+            `Unable to reach GitHub raw content: ${err.message || 'Network error'}`,
+            'NETWORK_ERROR',
+            503
+        );
+    }
+
+    if (response.status === 429) {
+        throw new GitHubFetchError(
+            'GitHub rate limit reached while inspecting repository. Please retry later.',
+            'GITHUB_RATE_LIMITED',
+            503
+        );
+    }
+
+    if (!response.ok || typeof response.text !== 'function') {
+        return null;
+    }
+
+    return response.text();
+};
+
 const getExtension = (filePath) => {
     const base = filePath.split('/').pop() || '';
     const dotIdx = base.lastIndexOf('.');
@@ -252,14 +283,17 @@ const fetchPublicRepositoryContext = async (githubUrl, options = {}) => {
 
         try {
             const encodedPath = entry.path.split('/').map(encodeURIComponent).join('/');
-            const contentJson = await fetchGitHubJson(
-                `${GITHUB_API_BASE}/repos/${owner}/${repo}/contents/${encodedPath}?ref=${encodeURIComponent(defaultBranch)}`,
-                fetchImpl
-            );
+            const rawUrl = `https://raw.githubusercontent.com/${owner}/${repo}/${encodeURIComponent(defaultBranch)}/${encodedPath}`;
+            let decoded = await fetchRawPublicFile(rawUrl, fetchImpl);
 
-            if (!contentJson?.content || contentJson.encoding !== 'base64') continue;
-
-            const decoded = Buffer.from(contentJson.content, 'base64').toString('utf8');
+            if (decoded === null) {
+                const contentJson = await fetchGitHubJson(
+                    `${GITHUB_API_BASE}/repos/${owner}/${repo}/contents/${encodedPath}?ref=${encodeURIComponent(defaultBranch)}`,
+                    fetchImpl
+                );
+                if (!contentJson?.content || contentJson.encoding !== 'base64') continue;
+                decoded = Buffer.from(contentJson.content, 'base64').toString('utf8');
+            }
             // Skip apparent binary text containing null bytes
             if (decoded.includes('\u0000')) continue;
 
