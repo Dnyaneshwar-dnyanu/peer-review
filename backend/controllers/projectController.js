@@ -3,6 +3,7 @@ const projectModel = require('../models/Projects');
 const userModel = require('../models/User');
 const roomModel = require('../models/Room');
 const reviewModel = require('../models/Reviews');
+const rubricModel = require('../models/Rubric');
 const submissionVersionModel = require('../models/SubmissionVersion');
 const aiEvaluationModel = require('../models/AIEvaluation');
 const teacherEvaluationModel = require('../models/TeacherEvaluation');
@@ -12,6 +13,7 @@ const { isUserIdMatch, isProjectMember, canAccessRoom } = require('../utils/acce
 const { validateAndExtractPdf, PdfValidationError } = require('../services/pdfValidationService');
 const { validateGitHubRepoUrl } = require('../services/githubValidationService');
 const { uploadBuffer, openDownloadStream, getFileMetadata, deleteFile } = require('../services/storageService');
+const { recalculatePeerAverage } = require('../services/peerReviewService');
 
 const getRoomForProject = (project) => {
     if (project?.roomId) {
@@ -48,7 +50,7 @@ module.exports.getProjectInfo = async (req, res) => {
                 path: 'reviews',
                 populate: {
                     path: 'reviewerID',
-                    select: 'name usn'
+                    select: 'name usn role'
                 }
             })
             .populate('latestSubmissionId');
@@ -72,10 +74,15 @@ module.exports.getProjectInfo = async (req, res) => {
             .sort({ version: -1 })
             .populate('submittedBy', 'name usn')
             .lean();
+
+        const projectObj = project.toObject ? project.toObject() : { ...project };
+        projectObj.reviews = (projectObj.reviews || []).filter(
+            (rev) => !rev.status || rev.status === 'VALID'
+        );
         
         res.status(200).json({
             success: true,
-            project: project,
+            project: projectObj,
             room: room || null,
             submissionVersions
         });
@@ -523,21 +530,17 @@ module.exports.getProjects = async (req, res) => {
     }
 }
 
-module.exports.addReviewToProject = async (req, res) => {
+module.exports.getProjectRubric = async (req, res) => {
     try {
-        let user = await userModel.findOne({ _id: req.user._id });
-        let isOwnProject = user.projects.some(
-            project => project.toString() === req.params.projectID.toString()
-        )
-
-        if (isOwnProject) {
-            return res.status(400).json({ success: false, message: "You cannot review your own project" });
+        const { projectID } = req.params;
+        if (!mongoose.Types.ObjectId.isValid(projectID)) {
+            return res.status(400).json({ success: false, message: "Invalid project ID" });
         }
 
-        let project = await projectModel.findOne({ _id: req.params.projectID });
+        const project = await projectModel.findById(projectID).lean();
         if (!project) return res.status(404).json({ success: false, message: "Project not found" });
 
-        const room = await getRoomForProject(project._id);
+        const room = await getRoomForProject(project);
         const isOwnerOrMember = isProjectMember(project, req.user._id);
 
         if (room) {
@@ -545,11 +548,63 @@ module.exports.addReviewToProject = async (req, res) => {
             if (!allowed) {
                 return res.status(403).json({ success: false, message: "Access denied" });
             }
+        } else if (req.user.role !== 'admin' && !isOwnerOrMember) {
+            return res.status(403).json({ success: false, message: "Access denied" });
+        }
+
+        if (!room?.activeRubricId || room.rubricStatus !== 'CONFIRMED') {
+            return res.status(200).json({ success: true, rubric: null });
+        }
+
+        const rubric = await rubricModel
+            .findById(room.activeRubricId)
+            .select('version status totalMaxMarks evaluationInstructions criteria confirmedAt')
+            .lean();
+
+        return res.status(200).json({
+            success: true,
+            rubric: rubric && rubric.status === 'CONFIRMED' ? rubric : null
+        });
+    } catch (err) {
+        logger.error("project.rubric.get.error", { error: err.message, stack: err.stack, requestId: req.id, userId: req.user?._id ? String(req.user._id) : null });
+        return res.status(500).json({ success: false, message: "Failed to fetch project evaluation criteria" });
+    }
+};
+
+module.exports.addReviewToProject = async (req, res) => {
+    try {
+        if (req.user.role !== 'student') {
+            return res.status(403).json({
+                success: false,
+                message: "Only students can submit peer reviews. Teachers should use Teacher Evaluation."
+            });
+        }
+
+        let user = await userModel.findOne({ _id: req.user._id });
+        let isOwnProject = user.projects.some(
+            project => project.toString() === req.params.projectID.toString()
+        );
+
+        let project = await projectModel.findOne({ _id: req.params.projectID });
+        if (!project) return res.status(404).json({ success: false, message: "Project not found" });
+
+        const isOwnerOrMember = isProjectMember(project, req.user._id);
+        if (isOwnProject || isOwnerOrMember) {
+            return res.status(400).json({ success: false, message: "You cannot review your own project" });
+        }
+
+        const room = await getRoomForProject(project);
+
+        if (room) {
+            const allowed = canAccessRoom(room, req.user);
+            if (!allowed) {
+                return res.status(403).json({ success: false, message: "Access denied" });
+            }
 
             if (room.status !== 'OPEN') {
                 return res.status(400).json({ success: false, message: "Room is closed" });
             }
-        } else if (req.user.role !== 'admin' && !isOwnerOrMember) {
+        } else {
             return res.status(403).json({ success: false, message: "Access denied" });
         }
 
@@ -558,54 +613,179 @@ module.exports.addReviewToProject = async (req, res) => {
             return res.status(400).json({ success: false, message: "You have already submitted feedback" });
         }
 
-        let { marks, comment } = req.body;
-        if (marks === undefined || marks === null) {
-            return res.status(400).json({ success: false, message: "Marks are required" });
-        }
+        const activeRubric =
+            room.activeRubricId && room.rubricStatus === 'CONFIRMED'
+                ? await rubricModel.findById(room.activeRubricId).lean()
+                : null;
 
-        const marksValue = Number(marks);
-        if (Number.isNaN(marksValue)) {
-            return res.status(400).json({ success: false, message: "Marks must be a number" });
-        }
+        const comment = String(req.body.comment || '');
+        let marksValue = 0;
+        let totalMaxMarks = typeof room.maxMarks === 'number' && room.maxMarks > 0 ? room.maxMarks : 100;
+        let validatedCriteriaMarks = [];
 
-        if (room && typeof room.maxMarks === 'number') {
-            if (marksValue < 0 || marksValue > room.maxMarks) {
-                return res.status(400).json({ success: false, message: `Marks must be between 0 and ${room.maxMarks}` });
+        if (activeRubric && activeRubric.criteria?.length > 0) {
+            const incoming = req.body.criteriaMarks;
+            if (!Array.isArray(incoming) || incoming.length !== activeRubric.criteria.length) {
+                return res.status(400).json({
+                    success: false,
+                    message: `Criterion-wise marks are required for all ${activeRubric.criteria.length} evaluation criteria.`
+                });
+            }
+
+            const incomingByName = new Map();
+            for (const entry of incoming) {
+                const key = String(entry?.criterionName || '').trim().toLowerCase();
+                if (!key) {
+                    return res.status(400).json({ success: false, message: "Each criterion must include criterionName." });
+                }
+                if (incomingByName.has(key)) {
+                    return res.status(400).json({ success: false, message: `Duplicate criterion "${entry.criterionName}".` });
+                }
+                incomingByName.set(key, entry);
+            }
+
+            for (const rubricCrit of [...activeRubric.criteria].sort((a, b) => a.order - b.order)) {
+                const entry = incomingByName.get(String(rubricCrit.name).trim().toLowerCase());
+                if (!entry) {
+                    return res.status(400).json({
+                        success: false,
+                        message: `Missing marks for criterion "${rubricCrit.name}".`
+                    });
+                }
+                const awarded = Number(entry.awardedMarks);
+                if (entry.awardedMarks === '' || entry.awardedMarks === null || entry.awardedMarks === undefined || !Number.isFinite(awarded)) {
+                    return res.status(400).json({
+                        success: false,
+                        message: `Numeric marks are required for "${rubricCrit.name}".`
+                    });
+                }
+                if (awarded < 0 || awarded > rubricCrit.maxMarks) {
+                    return res.status(400).json({
+                        success: false,
+                        message: `Marks for "${rubricCrit.name}" must be between 0 and ${rubricCrit.maxMarks}.`
+                    });
+                }
+
+                const roundedAwarded = Math.round(awarded * 100) / 100;
+                marksValue += roundedAwarded;
+                validatedCriteriaMarks.push({
+                    criterionName: rubricCrit.name,
+                    maxMarks: rubricCrit.maxMarks,
+                    awardedMarks: roundedAwarded,
+                    comment: String(entry.comment || '').trim()
+                });
+            }
+
+            marksValue = Math.round(marksValue * 100) / 100;
+            totalMaxMarks = activeRubric.totalMaxMarks;
+        } else {
+            let { marks } = req.body;
+            if (marks === undefined || marks === null || marks === '') {
+                return res.status(400).json({ success: false, message: "Marks are required" });
+            }
+
+            marksValue = Number(marks);
+            if (Number.isNaN(marksValue)) {
+                return res.status(400).json({ success: false, message: "Marks must be a number" });
+            }
+
+            if (room && typeof room.maxMarks === 'number') {
+                if (marksValue < 0 || marksValue > room.maxMarks) {
+                    return res.status(400).json({ success: false, message: `Marks must be between 0 and ${room.maxMarks}` });
+                }
             }
         }
+
+        const normalizedMarks = totalMaxMarks > 0 ? (marksValue / totalMaxMarks) * 100 : marksValue;
 
         let reviewAdded = await reviewModel.create({
             projectID: req.params.projectID,
             reviewerID: req.user._id,
+            reviewerRole: 'student',
+            rubricId: activeRubric ? activeRubric._id : null,
+            rubricVersion: activeRubric ? activeRubric.version : null,
+            submissionVersion: project.currentSubmissionVersion || 0,
+            criteriaMarks: validatedCriteriaMarks,
             marks: marksValue,
-            comment
+            totalMaxMarks,
+            normalizedMarks,
+            comment,
+            status: 'VALID'
         });
 
         project.reviews.push(reviewAdded._id);
         await project.save();
 
-        const stats = await reviewModel.aggregate([
-            { $match: { projectID: project._id } },
-            { $group: { _id: "$projectID", avg: { $avg: "$marks" } } }
-        ]);
-        
-        const newAvg = stats.length > 0 ? stats[0].avg : 0;
-        await projectModel.updateOne({ _id: project._id }, { $set: { avgMarks: newAvg } });
+        if (activeRubric) {
+            await rubricModel.updateOne({ _id: activeRubric._id }, { $set: { usedInEvaluations: true } });
+        }
 
+        const peerEvaluationSummary = await recalculatePeerAverage(project._id);
 
-        res.status(200).json({ success: true, message: "Review added successfully!" });
+        res.status(200).json({
+            success: true,
+            message: "Review added successfully!",
+            peerEvaluationSummary
+        });
     } catch (err) {
         logger.error("project.add-review.error", { error: err.message, stack: err.stack, requestId: req.id, userId: req.user?._id ? String(req.user._id) : null });
         res.status(500).json({ success: false, message: "Internal Server Error" });
     }
-}
+};
+
+module.exports.updatePeerReviewStatus = async (req, res) => {
+    try {
+        const { projectID, reviewID } = req.params;
+        const nextStatus = String(req.body.status || '').trim().toUpperCase();
+
+        if (!['VALID', 'INVALID', 'DELETED'].includes(nextStatus)) {
+            return res.status(400).json({ success: false, message: "Status must be VALID, INVALID, or DELETED." });
+        }
+
+        const project = await projectModel.findById(projectID).lean();
+        if (!project) return res.status(404).json({ success: false, message: "Project not found" });
+
+        const room = await getRoomForProject(project);
+        if (!room || !isUserIdMatch(room.createdBy, req.user._id)) {
+            return res.status(403).json({ success: false, message: "Unauthorized: You do not own this classroom" });
+        }
+
+        const review = await reviewModel.findOneAndUpdate(
+            { _id: reviewID, projectID: project._id },
+            { $set: { status: nextStatus } },
+            { new: true }
+        );
+
+        if (!review) {
+            return res.status(404).json({ success: false, message: "Review not found" });
+        }
+
+        const peerEvaluationSummary = await recalculatePeerAverage(project._id);
+
+        return res.status(200).json({
+            success: true,
+            message: `Review marked as ${nextStatus}.`,
+            review,
+            peerEvaluationSummary
+        });
+    } catch (err) {
+        logger.error("project.review-status-update.error", { error: err.message, stack: err.stack, requestId: req.id, userId: req.user?._id ? String(req.user._id) : null });
+        return res.status(500).json({ success: false, message: "Failed to update review status" });
+    }
+};
 
 module.exports.getReviews = async (req, res) => {
     try {
-        let project = await projectModel.findOne({ _id: req.params.projectID }).populate('reviews');
+        let project = await projectModel.findOne({ _id: req.params.projectID }).populate({
+            path: 'reviews',
+            populate: {
+                path: 'reviewerID',
+                select: 'name usn role'
+            }
+        });
         if (!project) return res.status(404).json({ success: false, message: "Project not found" });
 
-        const room = await getRoomForProject(project._id);
+        const room = await getRoomForProject(project);
         const isOwnerOrMember = isProjectMember(project, req.user._id);
 
         if (room) {
@@ -617,7 +797,23 @@ module.exports.getReviews = async (req, res) => {
             return res.status(403).json({ success: false, message: "Access denied" });
         }
 
-        res.status(200).json({ success: true, avgMarks: project.avgMarks, reviews: project.reviews });
+        const validReviews = (project.reviews || []).filter(
+            (rev) =>
+                (!rev.status || rev.status === 'VALID') &&
+                (!rev.reviewerRole || rev.reviewerRole === 'student') &&
+                (!rev.reviewerID?.role || rev.reviewerID.role === 'student')
+        );
+
+        res.status(200).json({
+            success: true,
+            avgMarks: project.avgMarks,
+            peerEvaluationSummary: project.peerEvaluationSummary || {
+                validReviewCount: validReviews.length,
+                peerAvgRawMarks: validReviews.length > 0 ? project.avgMarks : null,
+                peerAvgNormalizedMarks: null
+            },
+            reviews: validReviews
+        });
     } catch (err) {
         logger.error("project.get-reviews.error", { error: err.message, stack: err.stack, requestId: req.id, userId: req.user?._id ? String(req.user._id) : null });
         res.status(500).json({ success: false, message: "Internal Server Error" });

@@ -11,6 +11,7 @@ const {
 } = require('../controllers/rubricController');
 const { triggerAIEvaluation } = require('../controllers/aiEvaluationController');
 const { getTeacherEvaluation, saveTeacherEvaluation } = require('../controllers/teacherEvaluationController');
+const { updatePeerReviewStatus } = require('../controllers/projectController');
 
 const router = express.Router();
 const uploadRubricPdf = createPdfUploadMiddleware('criteriaPdf');
@@ -27,6 +28,7 @@ router.get('/export/:roomID', validateUser, isAdmin, exportEvalutionToExcel);
 router.post('/projects/:projectID/ai-evaluate', validateUser, isAdmin, triggerAIEvaluation);
 router.get('/projects/:projectID/teacher-evaluation', validateUser, isAdmin, getTeacherEvaluation);
 router.put('/projects/:projectID/teacher-evaluation', validateUser, isAdmin, saveTeacherEvaluation);
+router.put('/projects/:projectID/reviews/:reviewID/status', validateUser, isAdmin, updatePeerReviewStatus);
 router.post('/openRoom/:roomID', validateUser, isAdmin, openClassroom);
 router.post('/closeRoom/:roomID', validateUser, isAdmin, closeClassroom);
 router.delete('/:roomID/delete', validateUser, isAdmin, deleteClassroom);

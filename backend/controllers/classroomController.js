@@ -456,7 +456,7 @@ module.exports.getClassroomData = async (req, res) => {
             })
             .populate({
                 path: 'projects',
-                select: 'title description student type members avgMarks submittedAt roomId githubUrl currentSubmissionVersion latestSubmissionId aiEvaluation teacherEvaluationSummary',
+                select: 'title description student type members avgMarks submittedAt roomId githubUrl currentSubmissionVersion latestSubmissionId aiEvaluation teacherEvaluationSummary peerEvaluationSummary',
                 populate: [
                     {
                         path: 'student',

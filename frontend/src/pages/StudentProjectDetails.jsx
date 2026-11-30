@@ -203,7 +203,14 @@ function StudentProjectDetails() {
         <div>
           <h2 className="text-xl font-semibold mb-4">Peer Feedback &amp; Marks</h2>
           <p className="text-white/80 mb-4">
-            Current Peer Marks: <span className="font-bold text-emerald-300">{project.avgMarks}</span>
+            Peer Average:{" "}
+            <span className="font-bold text-emerald-300">
+              {project.peerEvaluationSummary?.validReviewCount > 0
+                ? `${Number(project.peerEvaluationSummary.peerAvgNormalizedMarks ?? project.avgMarks).toFixed(2)} / 100 (${project.peerEvaluationSummary.validReviewCount} reviews)`
+                : project.reviews?.length > 0
+                ? `${project.avgMarks}`
+                : "Pending"}
+            </span>
           </p>
           {project.reviews?.length > 0 ? (
             <div className="space-y-3">

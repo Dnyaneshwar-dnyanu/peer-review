@@ -5,8 +5,11 @@ import api from "../api/axios";
 
 function EvaluateForm({ project, maxMarks }) {
     const [form, setForm] = useState({ marks: "", comment: "" });
+    const [rubric, setRubric] = useState(null);
+    const [criteriaInputs, setCriteriaInputs] = useState([]);
     const [reviews, setReviews] = useState([]);
     const [marks, setMarks] = useState(project.avgMarks);
+    const [peerSummary, setPeerSummary] = useState(project.peerEvaluationSummary || null);
     const [viewType, setViewType] = useState(false);
     const [loading, setLoading] = useState(false);
     const [reviewStatus, setReviewStatus] = useState(false);
@@ -18,16 +21,18 @@ function EvaluateForm({ project, maxMarks }) {
         const getComments = async () => {
             try {
                 const res = await api.get(`/api/projects/getComments/${project._id}`);
-                setReviews(res.data.reviews);
+                setReviews(res.data.reviews || []);
                 setMarks(res.data.avgMarks);
+                if (res.data.peerEvaluationSummary) {
+                    setPeerSummary(res.data.peerEvaluationSummary);
+                }
             } catch (err) {
-                // Background polling - don't show toast unless it's a real failure
                 if (err.response && isProjectValid) {
                     setIsProjectValid(false);
                     toast.error("Project no longer available");
                 }
             }
-        }
+        };
 
         const init = async () => {
             try {
@@ -36,7 +41,30 @@ function EvaluateForm({ project, maxMarks }) {
                     api.get(`/api/student/${project._id}/isUserProject`)
                         .then(res => setViewType(res.data.status ? "viewReview" : "addReview")),
                     api.get(`/api/projects/${project._id}/review-status`)
-                        .then(res => setReviewStatus(res.data.status))
+                        .then(res => setReviewStatus(res.data.status)),
+                    api.get(`/api/projects/${project._id}/rubric`)
+                        .then(res => {
+                            const fetchedRubric = res.data?.rubric || null;
+                            setRubric(fetchedRubric);
+                            if (fetchedRubric?.criteria?.length > 0) {
+                                const sorted = [...fetchedRubric.criteria].sort((a, b) => a.order - b.order);
+                                setCriteriaInputs(
+                                    sorted.map((c) => ({
+                                        criterionName: c.name,
+                                        description: c.description || "",
+                                        maxMarks: c.maxMarks,
+                                        awardedMarks: "",
+                                        comment: ""
+                                    }))
+                                );
+                            } else {
+                                setCriteriaInputs([]);
+                            }
+                        })
+                        .catch(() => {
+                            setRubric(null);
+                            setCriteriaInputs([]);
+                        })
                 ]);
             } catch (err) {
                 console.error(err);
@@ -48,7 +76,9 @@ function EvaluateForm({ project, maxMarks }) {
         let timeoutId;
         const poll = () => {
             timeoutId = setTimeout(async () => {
-                await getComments();
+                if (!document.hidden) {
+                    await getComments();
+                }
                 poll();
             }, 3000);
         };
@@ -59,27 +89,63 @@ function EvaluateForm({ project, maxMarks }) {
 
     }, [project?._id, isProjectValid]);
 
-    const addReview = async () => {
-        if (form.marks === "" || form.marks === undefined) {
-            return toast.error("Please enter marks");
-        }
+    const handleCriterionChange = (index, field, value) => {
+        setCriteriaInputs((prev) =>
+            prev.map((item, idx) => (idx === index ? { ...item, [field]: value } : item))
+        );
+    };
 
-        if (parseInt(form.marks) < 0 || parseInt(form.marks) > maxMarks) {
-            return toast.error(`Marks must be between 0 and ${maxMarks}`);
+    const addReview = async () => {
+        let payload;
+
+        if (rubric && criteriaInputs.length > 0) {
+            for (const item of criteriaInputs) {
+                if (item.awardedMarks === "" || item.awardedMarks === null || item.awardedMarks === undefined) {
+                    return toast.error(`Please enter marks for "${item.criterionName}"`);
+                }
+                const numeric = Number(item.awardedMarks);
+                if (!Number.isFinite(numeric) || numeric < 0 || numeric > item.maxMarks) {
+                    return toast.error(`Marks for "${item.criterionName}" must be between 0 and ${item.maxMarks}`);
+                }
+            }
+            payload = {
+                criteriaMarks: criteriaInputs.map((item) => ({
+                    criterionName: item.criterionName,
+                    awardedMarks: Number(item.awardedMarks),
+                    comment: item.comment
+                })),
+                comment: form.comment
+            };
+        } else {
+            if (form.marks === "" || form.marks === undefined) {
+                return toast.error("Please enter marks");
+            }
+
+            if (Number(form.marks) < 0 || Number(form.marks) > maxMarks) {
+                return toast.error(`Marks must be between 0 and ${maxMarks}`);
+            }
+
+            payload = {
+                marks: Number(form.marks),
+                comment: form.comment
+            };
         }
 
         try {
             setLoading(true);
-            const res = await api.post(`/api/projects/addReview/${project._id}`, form);
+            const res = await api.post(`/api/projects/addReview/${project._id}`, payload);
 
             if (res.data.success) {
                 toast.success(res.data.message);
                 setReviewStatus(true);
-                // Refresh immediately
                 const resComm = await api.get(`/api/projects/getComments/${project._id}`);
-                setReviews(resComm.data.reviews);
+                setReviews(resComm.data.reviews || []);
                 setMarks(resComm.data.avgMarks);
+                if (resComm.data.peerEvaluationSummary) {
+                    setPeerSummary(resComm.data.peerEvaluationSummary);
+                }
                 setForm({ marks: "", comment: "" });
+                setCriteriaInputs((prev) => prev.map((c) => ({ ...c, awardedMarks: "", comment: "" })));
             }
         } catch (err) {
             const message = err.response?.data?.message || "Failed to submit feedback";
@@ -87,11 +153,11 @@ function EvaluateForm({ project, maxMarks }) {
         } finally {
             setLoading(false);
         }
-    }
+    };
 
     const handleChange = (e) => {
         setForm({ ...form, [e.target.name]: e.target.value });
-    }
+    };
 
     if (!isProjectValid || !project?._id) {
         return (
@@ -106,6 +172,14 @@ function EvaluateForm({ project, maxMarks }) {
             </div>
         );
     }
+
+    const totalEntered =
+        rubric && criteriaInputs.length > 0
+            ? Math.round(criteriaInputs.reduce((sum, c) => sum + (Number(c.awardedMarks) || 0), 0) * 100) / 100
+            : Number(form.marks) || 0;
+
+    const effectiveMax = rubric?.totalMaxMarks || maxMarks || 100;
+    const validCount = peerSummary?.validReviewCount ?? reviews.length;
 
     return (
         <div className="
@@ -168,7 +242,8 @@ function EvaluateForm({ project, maxMarks }) {
                             {project.student.usn}
                         </p>
                         <p className="text-white/70 mt-1">
-                            <span className="md:hidden inline-block mr-2"> • </span>Marks: {marks}
+                            <span className="md:hidden inline-block mr-2"> • </span>
+                            Peer Avg: {validCount > 0 ? `${marks} (${validCount})` : "Pending"}
                         </p>
                     </div>
                 </div>
@@ -205,50 +280,102 @@ function EvaluateForm({ project, maxMarks }) {
             }
 
             {(viewType === "addReview" && !reviewStatus) &&
-                <form onSubmit={(e) => { e.preventDefault(); addReview(); }} className="mb-8 p-6 rounded-2xl bg-white/10 backdrop-blur-lg border border-white/20 shadow-lg">
+                <form onSubmit={(e) => { e.preventDefault(); addReview(); }} className="mb-8 p-6 rounded-2xl bg-white/10 backdrop-blur-lg border border-white/20 shadow-lg space-y-4">
+                    {rubric && criteriaInputs.length > 0 ? (
+                        <div className="space-y-3">
+                            <div className="flex items-center justify-between border-b border-white/10 pb-2">
+                                <span className="text-sm font-semibold text-white">
+                                    Peer Evaluation Criteria
+                                </span>
+                                <span className="text-xs font-semibold px-3 py-1 rounded-full bg-indigo-500/20 text-indigo-200 border border-indigo-400/30">
+                                    Total: {totalEntered} / {effectiveMax}
+                                </span>
+                            </div>
 
-                    {/* Marks Input */}
-                    <div className="mb-4">
-                        <label className="block text-white/80 mb-1">
-                            Marks
-                        </label>
-                        <input
-                            type="number"
-                            name="marks"
-                            placeholder="Enter marks"
-                            autoFocus
-                            required
-                            value={form.marks}
-                            onChange={(e) => {
-                                const raw = e.target.value;
+                            {criteriaInputs.map((item, idx) => (
+                                <div
+                                    key={item.criterionName}
+                                    className="p-3 rounded-xl bg-white/10 border border-white/20 space-y-2"
+                                >
+                                    <div className="flex justify-between items-start gap-2">
+                                        <div>
+                                            <p className="text-sm font-semibold text-white">{item.criterionName}</p>
+                                            {item.description && (
+                                                <p className="text-xs text-white/60">{item.description}</p>
+                                            )}
+                                        </div>
+                                        <span className="text-xs text-indigo-200 font-semibold shrink-0">
+                                            Max: {item.maxMarks}
+                                        </span>
+                                    </div>
 
-                                if (raw === "") {
-                                    setForm({ ...form, marks: "" });
-                                    return;
-                                }
+                                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                                        <input
+                                            type="number"
+                                            min="0"
+                                            max={item.maxMarks}
+                                            step="any"
+                                            required
+                                            aria-label={`Peer marks for ${item.criterionName}`}
+                                            value={item.awardedMarks}
+                                            onChange={(e) => handleCriterionChange(idx, "awardedMarks", e.target.value)}
+                                            placeholder={`0 - ${item.maxMarks}`}
+                                            className="p-2.5 rounded-lg bg-white/10 text-white placeholder-white/50 border border-white/20 focus:bg-white/20 outline-none text-sm"
+                                        />
+                                        <input
+                                            type="text"
+                                            value={item.comment}
+                                            onChange={(e) => handleCriterionChange(idx, "comment", e.target.value)}
+                                            placeholder="Criterion remark (optional)"
+                                            className="sm:col-span-2 p-2.5 rounded-lg bg-white/10 text-white placeholder-white/50 border border-white/20 focus:bg-white/20 outline-none text-sm"
+                                        />
+                                    </div>
+                                </div>
+                            ))}
+                        </div>
+                    ) : (
+                        <div>
+                            <label className="block text-white/80 mb-1">
+                                Marks
+                            </label>
+                            <input
+                                type="number"
+                                name="marks"
+                                placeholder="Enter marks"
+                                autoFocus
+                                required
+                                value={form.marks}
+                                onChange={(e) => {
+                                    const raw = e.target.value;
 
-                                const numeric = Number(raw);
+                                    if (raw === "") {
+                                        setForm({ ...form, marks: "" });
+                                        return;
+                                    }
 
-                                if (isNaN(numeric)) return;
+                                    const numeric = Number(raw);
 
-                                const value = Math.min(maxMarks, Math.max(0, numeric));
+                                    if (isNaN(numeric)) return;
 
-                                setForm({ ...form, marks: value });
-                            }}
-                            className="
-                                w-full p-3 rounded-xl
-                                bg-white/10 text-white
-                                placeholder-white/50
-                                border border-white/20
-                                focus:bg-white/20
-                                focus:border-indigo-400
-                                transition outline-none
+                                    const value = Math.min(maxMarks, Math.max(0, numeric));
+
+                                    setForm({ ...form, marks: value });
+                                }}
+                                className="
+                                    w-full p-3 rounded-xl
+                                    bg-white/10 text-white
+                                    placeholder-white/50
+                                    border border-white/20
+                                    focus:bg-white/20
+                                    focus:border-indigo-400
+                                    transition outline-none
                                 "
-                        />
-                    </div>
+                            />
+                        </div>
+                    )}
 
                     {/* Feedback */}
-                    <div className="mb-6">
+                    <div>
                         <label className="block text-white/80 mb-1">
                             Feedback
                         </label>
@@ -259,13 +386,13 @@ function EvaluateForm({ project, maxMarks }) {
                             onChange={handleChange}
                             value={form.comment}
                             className="
-                        w-full p-3 rounded-lg
-                        bg-white/20 text-white
-                        placeholder-white/60
-                        border border-white/30
-                        focus:bg-white/30 outline-none
-                        resize-none
-                    "
+                                w-full p-3 rounded-lg
+                                bg-white/20 text-white
+                                placeholder-white/60
+                                border border-white/30
+                                focus:bg-white/30 outline-none
+                                resize-none
+                            "
                         />
                     </div>
 
@@ -287,7 +414,6 @@ function EvaluateForm({ project, maxMarks }) {
                 </form>
             }
 
-
             <div className="
                 mt-6 p-6 rounded-2xl
                 bg-white/5 backdrop-blur-lg
@@ -295,7 +421,7 @@ function EvaluateForm({ project, maxMarks }) {
                 shadow-inner
             ">
 
-                <h3 className="text-xl font-semibold mb-4">Feedback</h3>
+                <h3 className="text-xl font-semibold mb-4">Peer Feedback</h3>
                 {reviews.length === 0 ? (
                     <p className="text-white/70 italic">
                         No feedback added yet
@@ -303,19 +429,34 @@ function EvaluateForm({ project, maxMarks }) {
                 ) : (
                     <div className="space-y-3">
                         {reviews
-                            .filter(review => review.comment && review.comment.trim().length > 0)
+                            .filter(review => (review.comment && review.comment.trim().length > 0) || (review.criteriaMarks && review.criteriaMarks.length > 0))
                             .map((review, index) => (
                                 <div
-                                    key={index}
+                                    key={review._id || index}
                                     className="
-                                    p-3 rounded-lg
-                                    bg-white/20
-                                    border border-white/20
-                                "
+                                        p-3 rounded-lg
+                                        bg-white/20
+                                        border border-white/20
+                                        space-y-2
+                                    "
                                 >
-                                    <p className="text-white/90">
-                                        {review.comment}
-                                    </p>
+                                    {review.criteriaMarks?.length > 0 && (
+                                        <div className="flex flex-wrap gap-1.5 text-[11px]">
+                                            {review.criteriaMarks.map((cm, cIdx) => (
+                                                <span
+                                                    key={cIdx}
+                                                    className="px-2 py-0.5 rounded-full bg-indigo-500/20 text-indigo-100 border border-indigo-400/30"
+                                                >
+                                                    {cm.criterionName}: {cm.awardedMarks}/{cm.maxMarks}
+                                                </span>
+                                            ))}
+                                        </div>
+                                    )}
+                                    {review.comment && (
+                                        <p className="text-white/90">
+                                            {review.comment}
+                                        </p>
+                                    )}
                                 </div>
                             ))}
                     </div>

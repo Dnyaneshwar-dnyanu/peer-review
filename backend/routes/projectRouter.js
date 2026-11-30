@@ -8,6 +8,7 @@ const {
     updateProjectSubmission,
     getProjectSubmissions,
     downloadSubmissionPdf,
+    getProjectRubric,
     getProjects,
     addReviewToProject,
     getReviews,
@@ -24,6 +25,7 @@ router.post('/add/:roomID', validateUser, uploadDocumentationPdf, addProject);
 router.put('/:projectID/submission', validateUser, uploadDocumentationPdf, updateProjectSubmission);
 router.get('/:projectID/submissions', validateUser, getProjectSubmissions);
 router.get('/:projectID/submissions/:version/pdf', validateUser, downloadSubmissionPdf);
+router.get('/:projectID/rubric', validateUser, getProjectRubric);
 router.get('/:projectID/ai-evaluations', validateUser, getProjectAIEvaluations);
 router.get('/:projectID/ai-evaluations/:evalId/pdf', validateUser, downloadAIEvaluationPdf);
 router.get('/getProjects/:roomID', validateUser, getProjects);

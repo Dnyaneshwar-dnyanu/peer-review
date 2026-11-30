@@ -85,6 +85,12 @@ const projectSchema = mongoose.Schema({
           totalMaxMarks: { type: Number, default: null },
           evaluatedAt: { type: Date, default: null }
      },
+     peerEvaluationSummary: {
+          validReviewCount: { type: Number, default: 0 },
+          peerAvgRawMarks: { type: Number, default: null },
+          peerAvgNormalizedMarks: { type: Number, default: null },
+          recalculatedAt: { type: Date, default: null }
+     },
      reviews: [
           {
                type: mongoose.Schema.Types.ObjectId,
